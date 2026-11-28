@@ -10,6 +10,7 @@ import { resolveNodeMemoryPath, resolveOnaLogPath } from "../lib/node-agent/path
 import { DatabaseSync } from "node:sqlite";
 import { completePendingRestartActions } from "../lib/node-agent/management-actions.js";
 import { attachNavigationAssistantGateway } from "../lib/node-agent/navigation-gateway.js";
+import { attachCommissionedWorkWake } from "../lib/node-agent/commissioned-work-wake.js";
 
 const startedAt = new Date().toISOString();
 
@@ -145,9 +146,15 @@ async function main() {
     instance: navigationGateway.instance || null,
   });
 
+  const commissionedWake = await attachCommissionedWorkWake({
+    env:config.env,node_id:config.nodeId,
+  });
+  appendEventLog(db,"ona.commissioned_work_wake",{
+    enabled:commissionedWake.enabled,reason:commissionedWake.reason||null,
+  });
   let jobScheduler = null;
   if (config.jobsEnabled) {
-    jobScheduler = createJobScheduler({ db, config });
+    jobScheduler = createJobScheduler({ db, config, runCommissionedWake:commissionedWake.handler });
     jobScheduler.start();
     appendEventLog(db, "ona.jobs_started", {
       jobs: jobScheduler.listJobs().map(job => ({
@@ -185,9 +192,11 @@ async function main() {
     worker.stop();
     navigationGateway.stop();
     appendEventLog(db, "ona.stopping", { signal });
-    server.close(() => {
-      db.close();
-      process.exit(0);
+    server.close(async () => {
+      try { await commissionedWake.close(); } finally {
+        db.close();
+        process.exit(0);
+      }
     });
   };
 
