@@ -51,3 +51,17 @@ test('direct standing activation uses the generic consent relay, without an addi
  assert.equal((await reply.json()).mandate_version,'v5');
  assert.equal(dispatched,1);
 });
+
+test('work observation relays GET only to the existing canonical Principal transport',async()=>{
+ let calls=0;const path='/api/cop/principal-consent/work-observation';
+ const handler=createLocalConsentProxy({fetchImpl:async(url,opts)=>{
+  calls++;assert.equal(url,'http://127.0.0.1:8796'+path);assert.equal(opts.method,'GET');
+  assert.equal(opts.headers.authorization,'Bearer owner-long-token');return Response.json({schema:'cogentia.nasa.work/v1',items:[]});
+ }});
+ assert.equal((await handler(new Request(origin+path))).status,401);
+ const headers={authorization:'Bearer owner-long-token',origin};
+ assert.equal((await handler(new Request(origin+path,{method:'POST',headers}))).status,405);
+ assert.equal((await handler(new Request(origin+path+'?x=1',{headers}))).status,404);
+ assert.equal(calls,0);
+ assert.equal((await handler(new Request(origin+path,{headers}))).status,200);assert.equal(calls,1);
+});

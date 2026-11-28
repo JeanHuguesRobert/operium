@@ -29,7 +29,9 @@ export function createLocalConsentProxy({fetchImpl=canonicalHttpFetch,upstream='
   const m=url.pathname.match(/^\/api\/cop\/principal-consent\/([a-z0-9-]{1,80})$/i);
   if(url.origin!==ORIGIN||!m||url.search)
     return json(404,'consent_route_not_found');
-  if(!UUID.test(m[1])&&request.method!=='POST')
+  const observation=/^work-observation(?:-[0-9a-f-]{36})?$/.test(m[1]);
+  if(observation&&request.method!=='GET')return json(405,'method_not_allowed');
+  if(!observation&&!UUID.test(m[1])&&request.method!=='POST')
     return json(405,'method_not_allowed');
   if(!['GET','POST'].includes(request.method))return json(405,'method_not_allowed');
   if(request.method==='POST'&&request.headers.get('origin')!==ORIGIN)return json(403,'foreign_origin_denied');
