@@ -8,7 +8,7 @@ export function createDenoLoopback({port=8797}={}){
   if(content.length>1048576)return Response.json({error:'request_too_large'},{status:413});
   return new Promise(resolve=>{
    const headers={host:'127.0.0.1:'+port};
-   for(const k of ['authorization','content-type','accept','origin']){
+   for(const k of ['authorization','content-type','accept','origin','x-github-delivery','x-github-event','x-hub-signature-256']){
     const value=request.headers.get(k);if(value)headers[k]=value;
    }
    const req=nodeRequest({host:'127.0.0.1',port,method:request.method,path:path.pathname+path.search,headers,timeout:7000},res=>{

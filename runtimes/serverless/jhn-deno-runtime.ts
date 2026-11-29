@@ -13,6 +13,12 @@ export const routes=[
  {path:'/api/nasa/control',handler:nasaReadonly},
  {path:'/api/interactions/desk',handler:interactionsReadonly},
  {path:'/api/jhn-cop-events',handler:guardedCopEvents},
+ {path:'/api/webhooks/github',handler:async(request:Request)=>{
+   // Generated JHN profile is built by Inseme's existing compiler.
+   // A missing profile must not prevent unrelated JHN routes from starting.
+   const {default:githubWebhook}=await import('../../../inseme/apps/platform/netlify/profiles/jhn/edge-functions/github-webhook.js');
+   return githubWebhook(request,{});
+ }},
  {path:'/api/chat-stream',handler:async(request:Request)=>{
    // Healthcheck uses the existing function. Runtime secrets are deliberately
    // absent; POST remains unavailable until COP event and vault parity.

@@ -32,3 +32,13 @@ Deno.test('COP append ingress remains explicitly disabled by default',async()=>{
  assertEquals(post.status,503);
  assertEquals((await post.json()).error,'cop_event_ingress_not_activated');
 });
+
+
+Deno.test('GitHub ingress reaches original handler, rejects non-POST and missing GitHub headers',async()=>{
+ const url='http://127.0.0.1:8797/api/webhooks/github';
+ const get=await handler(new Request(url));
+ assertEquals(get.status,405);
+ const post=await handler(new Request(url,{method:'POST',body:'{}'}));
+ assertEquals(post.status,400);
+ assertEquals((await post.json()).error,'missing_github_headers');
+});
