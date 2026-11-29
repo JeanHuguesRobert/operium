@@ -1,0 +1,66 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { openNodeMemoryDb } from "../lib/node-agent/db.js";
+import { loadOnaConfig } from "../lib/node-agent/config.js";
+import { createOnaHttpServer } from "../lib/node-agent/http-server.js";
+import { syncScheduledJobs, listScheduledJobs } from "../lib/node-agent/job-scheduler.js";
+import { deriveGithubWakeToken, GITHUB_WAKE_PACKET } from "../lib/node-agent/github-wake.js";
+import { handleGithubWithWake, relayGithubWake } from "../runtimes/serverless/jhn-github-wake-relay.js";
+
+const guid="12345678-abcd-1234-abcd-123456789abc";
+const token=deriveGithubWakeToken("fixture-peer");
+const receipt={accepted:true,durable:"appended",allowlist:"allowed",delivery_id:guid,event:"workflow_run",repository:"example/repo"};
+const payload={repository:{full_name:"example/repo"},action:"completed",workflow_run:{id:42,name:"CI",run_attempt:1,conclusion:"failure"}};
+const hint={delivery_id:guid,repository:"example/repo",event:"workflow_run",action:"completed",workflow_run_id:42,workflow_name:"CI",run_attempt:1,conclusion:"failure"};
+const request=()=>new Request("https://example.test/api/webhooks/github",{method:"POST",headers:{"x-github-event":"workflow_run"},body:JSON.stringify(payload)});
+const ack=async req=>{await req.text();return Response.json(receipt,{status:202});};
+
+test("authenticated relay wakes only locally bound jobs; duplicate/out of scope/disabled rejected or ignored",async()=>{
+ const {db}=openNodeMemoryDb({dbPath:":memory:"});
+ const config=loadOnaConfig({ONA_COP_DELIVERY:"0",ONA_PEER_TOKEN:"fixture-peer",ONA_GITHUB_WAKE_ENABLED:"1"});
+ const server=createOnaHttpServer({db,config});
+ await new Promise(ok=>server.listen(0,"127.0.0.1",ok));
+ const local="http://127.0.0.1:"+server.address().port+"/node/cop";
+ const fetchImpl=(url,opts)=>{assert.equal(url,"http://127.0.0.1:8794/node/cop");return fetch(local,opts);};
+ const send=(packet_type,payload,credential)=>fetch(local,{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+credential},body:JSON.stringify({id:"test",packet_type,payload})});
+ try{
+  const job={job_id:"ci-fixture",kind:"script",enabled:true,interval_ms:60000,
+    config:{script:"fixture",github_wake:[{repository:"example/repo",event:"workflow_run",workflow_name:"CI",conclusions:["failure"]}]}};
+  syncScheduledJobs(db,[job,{...job,job_id:"disabled",enabled:false},{...job,job_id:"other",config:{script:"other"}},
+    {...job,job_id:"issue",config:{script:"fixture",github_wake:[{repository:"example/repo",event:"issues",issue:7}]}}]);
+  const rows=()=>listScheduledJobs(db);
+  const before=rows().find(j=>j.job_id==="ci-fixture").next_run_at;
+  const response=await handleGithubWithWake(request(),{ingress:ack,token,fetchImpl});
+  assert.equal(response.status,202);
+  assert.deepEqual((await response.json()).wake,{status:"reconciled",matched:1,woken:1,duplicates:0});
+  assert.ok(rows().find(j=>j.job_id==="ci-fixture").next_run_at<before);
+  assert.deepEqual(await relayGithubWake(hint,{token,fetchImpl}),{status:"reconciled",matched:1,woken:0,duplicates:1});
+  for(const h of [{...hint,repository:"outside/repo"},{...hint,conclusion:"success"},{...hint,workflow_name:"other"},
+    {delivery_id:guid,repository:"example/repo",event:"issues",action:"edited",issue:8}]){
+    assert.equal((await relayGithubWake(h,{token,fetchImpl})).matched,0);
+  }
+  const issueHint={delivery_id:"23456789-abcd-1234-abcd-123456789abc",repository:"example/repo",event:"issues",action:"edited",issue:7};
+  assert.equal((await relayGithubWake(issueHint,{token,fetchImpl})).woken,1);
+  assert.equal((await send(GITHUB_WAKE_PACKET,{...hint,job_id:"other"},token)).status,400);
+  assert.equal((await send(GITHUB_WAKE_PACKET,hint,"invalid")).status,401);
+  assert.equal((await send(GITHUB_WAKE_PACKET,hint,"fixture-peer")).status,401);
+  assert.equal((await send("cop/node.status.v1",{},token)).status,401);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM cop_events WHERE kind='ona.job.wake.v1'").get().n,2);
+  config.env.ONA_GITHUB_WAKE_ENABLED="0";
+  assert.equal((await send(GITHUB_WAKE_PACKET,hint,token)).status,401);
+ }finally{await new Promise(ok=>server.close(ok));db.close();}
+});
+
+test("rejected, spooled and ignored ingress never wakes; relay failure preserves durable ack and fallback",async()=>{
+ let calls=0;
+ const never=async()=>{calls++;throw Error("offline")};
+ for(const [status,body] of [[401,{error:"invalid_hmac_signature"}],[202,{...receipt,durable:"spooled"}],[202,{...receipt,allowlist:"ignored",durable:"ignored_allowlist"}]]){
+  const res=await handleGithubWithWake(request(),{ingress:async()=>Response.json(body,{status}),token,fetchImpl:never});
+  assert.equal(res.status,status);
+ }
+ assert.equal(calls,0);
+ const res=await handleGithubWithWake(request(),{ingress:ack,token,fetchImpl:never});
+ assert.equal(res.status,202);
+ assert.equal((await res.json()).wake.status,"deferred");
+ assert.equal(calls,1);
+});

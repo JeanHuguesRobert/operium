@@ -5,6 +5,7 @@
  */
 import {readFileSync,statSync} from 'node:fs';
 import {spawn} from 'node:child_process';
+import {createHmac} from 'node:crypto';
 import {resolve} from 'node:path';
 import dotenv from '../../../inseme/node_modules/dotenv/lib/main.js';
 const source='/srv/cogentia/repos/inseme/.env';
@@ -29,8 +30,13 @@ export function buildJhnDenoCommand({bootstrap,probe=false,deno=runtime}={}){
    '--allow-env=SUPABASE_URL,SUPABASE_SERVICE_ROLE_KEY,SUPABASE_ANON_KEY,FRACTAFUNCTION_DENO_PORT,NASA_OBSERVER_URL,NASA_COGENTIA_URL'];
  if(probe)args.push(`${directory}/probe-jhn-vault.ts`);
  else args.push(`${directory}/jhn-deno-runtime.ts`);
+ const wakeEnabled=process.env.FRACTAFUNCTION_GITHUB_WAKE_ENABLED==='1';
+ if(wakeEnabled && !process.env.ONA_PEER_TOKEN)throw Error('github_wake_peer_token_missing');
+ if(wakeEnabled)args[4]+=',FRACTAFUNCTION_GITHUB_WAKE_ENABLED,FRACTAFUNCTION_GITHUB_WAKE_TOKEN';
  const env={PATH:'/usr/local/bin:/usr/bin:/bin',HOME:'/home/ubuntu',
   FRACTAFUNCTION_DENO_PORT:'8797',NASA_OBSERVER_URL:'http://127.0.0.1:8794',NASA_COGENTIA_URL:'http://127.0.0.1:8790',...bootstrap.env};
+ if(wakeEnabled)Object.assign(env,{FRACTAFUNCTION_GITHUB_WAKE_ENABLED:'1',
+  FRACTAFUNCTION_GITHUB_WAKE_TOKEN:createHmac('sha256',process.env.ONA_PEER_TOKEN).update('operium:jhn:github-wake:v1').digest('hex')});
  // systemd grants one writable runtime cache; no secret source is copied.
  if(process.env.DENO_DIR?.startsWith('/run/fractafunction-jhn-deno'))env.DENO_DIR=process.env.DENO_DIR;
  return {deno,args,env};

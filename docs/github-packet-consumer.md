@@ -324,3 +324,54 @@ ONA endpoint on Fracta, one dedicated public Issue, seven days, twenty checks,
 one per minute at most. Keep service results suitable for that public return
 channel. Broader functional checks, authenticated services, repair/restart and
 deployment operations require their own capabilities and mandates.
+
+
+## Authenticated ingress wake — #166 (prepared implementation, not live activation)
+
+The existing JHN signed ingress first verifies HMAC and the repository allowlist,
+then appends the observation to the COP journal. Only a durable append (not an
+ignored or merely spooled delivery) can produce a minimal reconciliation hint.
+The FractaFunction relay uses the existing ONA `POST /node/cop` endpoint with
+packet type `cop/node.github-observation.v1`. No new endpoint or scheduler.
+The local ONA receiver requires explicit `ONA_GITHUB_WAKE_ENABLED=1`, loopback
+transport and a domain-separated HMAC derivative of the existing peer token.
+The JHN bootstrap optionally receives the peer token from the operator's
+existing secret source and derives the scoped token; the Deno worker receives
+only that derivative, never the peer token. The scoped credential is rejected
+for every other COP packet type. The ordinary peer token is insufficient for
+this specific wake route. JHN relay activation requires
+`FRACTAFUNCTION_GITHUB_WAKE_ENABLED=1` and the existing peer token at bootstrap.
+Neither flag, job configuration, credential access nor deployment is enabled by
+this commit.
+
+Only already enabled script jobs with an explicit local `config.github_wake`
+binding may be woken. Example configuration fragments (illustrative, not
+production configuration):
+
+```json
+[
+  {"repository":"example/repo","event":"issues","issue":7},
+  {"repository":"example/repo","event":"issue_comment","issue":7},
+  {"repository":"example/repo","event":"workflow_run","workflow_name":"CI","conclusions":["failure","timed_out"]}
+]
+```
+
+The hint contains no job ID, script, grant, or command. ONA selects matching
+jobs locally; the existing consumer independently re-reads authoritative
+GitHub state and enforces its grant and budget. A wake updates the existing
+scheduler and durable COP wake journal in one transaction. Duplicate delivery
+IDs do not advance the same job twice. A failed relay preserves the successful
+durable ingress acknowledgement and returns a separate deferred wake receipt;
+normal polling is the recovery path. No direct replay of a historical
+execution or automatic repair is implied. A spooled append is reconciled by
+polling, not relayed prematurely.
+
+Tests: `node --test scripts/test-ona-github-wake.js scripts/test-ona-job-wake.js runtimes/serverless/bootstrap-jhn-deno.test.js`.
+The test server uses real loopback HTTP, isolated SQLite, fixture credentials
+and a simulated already-authenticated ingress receipt; this is not a production
+GitHub-to-job acceptance test. The existing signed-ingress tests independently
+cover HMAC and durable custody. For a live bounded test, first commission an
+appropriate read-only job under its own authority and explicit local binding;
+activate only the two relevant runtime flags and verify one genuine signed
+delivery, durable wake, job reconciliation, duplicate rejection, and recovery.
+Never re-enable the historical #165 policy or grants to manufacture evidence.

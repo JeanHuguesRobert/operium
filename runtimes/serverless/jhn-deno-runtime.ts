@@ -4,6 +4,7 @@ import principalConsentProxy from '../../../inseme/apps/platform/netlify/edge-fu
 import jhnChatStream from '../../../inseme/packages/brique-ophelia/edge/jhn-chat-stream.js';
 import {nasaReadonly,interactionsReadonly} from './jhn-protected-edge.ts';
 import {guardedCopEvents} from './jhn-cop-event-guard.ts';
+import {handleGithubWithWake} from './jhn-github-wake-relay.js';
 import {createDenoServerlessHandler,serveDenoServerless} from './deno-host.ts';
 const origin='https://jhn.baronsmariani.org';
 // principal-consent-proxy retained only for compatibility testing; NOT
@@ -17,7 +18,12 @@ export const routes=[
    // Generated JHN profile is built by Inseme's existing compiler.
    // A missing profile must not prevent unrelated JHN routes from starting.
    const {default:githubWebhook}=await import('../../../inseme/apps/platform/netlify/profiles/jhn/edge-functions/github-webhook.js');
-   return githubWebhook(request,{});
+   let token: string | undefined;
+   try {
+     if(Deno.env.get('FRACTAFUNCTION_GITHUB_WAKE_ENABLED')==='1')
+       token=Deno.env.get('FRACTAFUNCTION_GITHUB_WAKE_TOKEN');
+   } catch { /* disabled under restricted runtime permissions */ }
+   return handleGithubWithWake(request,{ingress:githubWebhook,token});
  }},
  {path:'/api/chat-stream',handler:async(request:Request)=>{
    // Healthcheck uses the existing function. Runtime secrets are deliberately

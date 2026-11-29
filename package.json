@@ -65,6 +65,7 @@
     "observe:hosted-browser": "node scripts/ops/hosted-browser-observe.js",
     "test:ona-jobs": "node scripts/test-ona-jobs.js",
     "test:ona-job-wake": "node --test scripts/test-ona-job-wake.js",
+    "test:ona-github-wake": "node --test scripts/test-ona-github-wake.js",
     "test:ona-recovery": "node scripts/test-ona-recovery.js",
     "test:ona-recovery-observer": "node scripts/test-ona-recovery-observer.js",
     "test:ona-peer-sync": "node scripts/test-ona-peer-sync.js",
