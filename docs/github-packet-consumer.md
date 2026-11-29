@@ -375,3 +375,63 @@ appropriate read-only job under its own authority and explicit local binding;
 activate only the two relevant runtime flags and verify one genuine signed
 delivery, durable wake, job reconciliation, duplicate rejection, and recovery.
 Never re-enable the historical #165 policy or grants to manufacture evidence.
+
+## First FBF observation consumer (read-only, prepared)
+
+`scripts/ops/ona-ci-observer.js` reads GitHub Actions workflow `ci.yml` on
+main, at most four recent runs per repository, initially Inseme and Operium.
+It checks transport status and the existing typed result artifact independently.
+Artifacts whose attempt identity is ambiguous are not treated as verified.
+An explicit historical replay also inspects two real Inseme failures. The
+ONNX CUDA 404 diagnosis is a deliberately narrow source-defined rule, based
+on the actual failed log and the known issue #199 and its pinned verification
+run; unknown causes remain separate and require judgment. A later recurrence
+does not inherit historical success. No automatic issue creation, closure,
+repair, rerun, or grant is authorized by an observation.
+
+Manual read-only Reality Test:
+
+```sh
+node scripts/ops/ona-ci-observer.js --historical JeanHuguesRobert/inseme
+node scripts/ops/ona-ci-observer.js JeanHuguesRobert/operium
+```
+
+The existing ONA script-job adapter returns the observation as structured
+job detail (`fbf.ci.observed.v1`); the scheduler writes its existing
+`ona.job.completed` operational log. This log is TTL-retained, not a durable
+anomaly registry or proof of canonical COP commissioning. The NASA-specific
+projection remains to be verified and extended if necessary.
+
+For owner-reviewed activation, configure one already governed ONA script job
+per repository, with `ONA_CI_OBSERVER_ENABLED=1` and its matching repository
+as the sole script argument. Example **not installed**:
+
+```json
+{
+  "job_id": "fbf:ci:inseme",
+  "kind": "script",
+  "enabled": true,
+  "interval_ms": 900000,
+  "config": {
+    "script": "operium/scripts/ops/ona-ci-observer.js",
+    "args": ["JeanHuguesRobert/inseme"],
+    "github_wake": [
+      {
+        "repository": "JeanHuguesRobert/inseme",
+        "event": "workflow_run",
+        "workflow_name": "CI",
+        "conclusions": ["success", "failure", "timed_out", "startup_failure", "action_required", "cancelled", "neutral", "skipped", "stale"]
+      }
+    ]
+  }
+}
+```
+
+Success completions must wake reconciliation too: a green transport may
+contain a failed semantic receipt. Use existing GitHub CLI authentication;
+do not issue a new credential or modify the historical #165 policy. Individual
+CLI reads time out after 15 seconds. The first profile is bounded in scope
+but serial I/O may delay other ONA jobs under slow GitHub service; measure the
+actual latency before permanent activation. Keep the periodic reconciliation
+even when push is working. Separate owner activation, source release, COP
+mandate/budget, and real signed delivery-to-job proof.
