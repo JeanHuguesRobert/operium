@@ -435,3 +435,30 @@ but serial I/O may delay other ONA jobs under slow GitHub service; measure the
 actual latency before permanent activation. Keep the periodic reconciliation
 even when push is working. Separate owner activation, source release, COP
 mandate/budget, and real signed delivery-to-job proof.
+
+## Durable FBF evidence and Principal NASA view
+
+The resident CI jobs record normalized anomaly/run/attempt facts and changed scan
+outcomes in the existing local `cop_events` journal before acknowledging
+successful job completion. Repeated identical facts are idempotent. The
+projection survives ordinary TTL sweeps and a sliding CI window; the latest
+failed execution takes precedence over older historical correction evidence.
+No new database or table is required. Calendar replay selects calendar event
+kinds before applying its existing limit, so unrelated durable evidence
+cannot crowd out obligations.
+
+`GET /node/fbf` is loopback-only, rejects browser Origin, and is read-only.
+Inseme's existing Principal-only NASA control endpoint projects its bounded
+fields; the public dashboard and delegated views remain unchanged. The view
+distinguishes missing scans, incomplete scans and observed CI windows, and
+shows anomaly counts, repository, evidence links, historical correction and
+recurrence. Commissioned work is explicitly unknown until joined to canonical
+COP work evidence; a linked GitHub issue is not itself a commission.
+Unknown causes and missing receipts remain review items, not proven defects.
+No automatic repair, closure, budget or grant is created.
+
+Reality tests include cold reopen, TTL, empty window, duplicate observation,
+new recurrence, calendar kind isolation, actual resident job completion, and
+read-only endpoint boundary. Initial historical replay is explicit; existing
+production observations are not automatically rewritten or imported. A live
+historical seed and UI acceptance require a separate scoped activation.

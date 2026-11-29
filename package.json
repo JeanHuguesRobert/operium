@@ -67,6 +67,7 @@
     "test:ona-job-wake": "node --test scripts/test-ona-job-wake.js",
     "test:ona-github-wake": "node --test scripts/test-ona-github-wake.js",
     "test:ona-ci-observer": "node --test scripts/test-ona-ci-observer.js",
+    "test:ona-ci-anomalies": "node --test scripts/test-ona-ci-anomalies.js",
     "test:ona-recovery": "node scripts/test-ona-recovery.js",
     "test:ona-recovery-observer": "node scripts/test-ona-recovery-observer.js",
     "test:ona-peer-sync": "node scripts/test-ona-peer-sync.js",
