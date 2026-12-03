@@ -14,6 +14,7 @@
     "test:service-checks": "node --test scripts/test-service-checks.js",
     "test:packet-consumer": "node --test scripts/test-packet-consumer.js",
     "test": "node scripts/run-tests.js",
+    "test:environment": "node --test scripts/test-operium-environment.js",
     "test:cli-exit": "node scripts/test-operium-cli-exit.js",
     "test:up": "node scripts/test-operium-up.js",
     "test:wip": "node scripts/test-operium-wip.js",

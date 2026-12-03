@@ -18,6 +18,7 @@ import {
 import { buildWipStatus, handoffWip, resumeWip } from "../lib/git-wip.js";
 import { invokeTool } from "../lib/invoke-tool.js";
 import { finishCli } from "../lib/cli-exit.js";
+import { inspectNpmEnvironment, formatNpmEnvironment } from "../lib/ops/npm-environment.js";
 import { buildOperiumUp, exitCodeForUp } from "../lib/operium-up.js";
 import {
   defaultBacklogPath,
@@ -48,6 +49,7 @@ Usage:
   operium checkpoint [options]     Consolidate session in-flight (seal, scan leaks, probe FBF)
   operium pause [options]          Safe session suspension (catalog WIP, update anchor, push)
   operium resume [options]         Re-entry reconnaissance (session anchor, delta, FBF gate)
+  operium environment inspect --repo PATH --profile production|development|test
   operium backlog list [options]   List Bug/Feature register (Fix Bugs First)
   operium backlog gate --subsystem <slug>   Feature gate for a subsystem
   operium invoke tool [options]    Route a tool invocation via blackboard → agent-gateway
@@ -125,6 +127,10 @@ Calendar options (issue #29; protocol: docs/calendar-cop-wake-protocol.md):
 
 DNS reconciliation options (issue #37; never writes provider state):
   --manifest <path>       Public domain control manifest (required)
+
+Environment options (read-only standalone npm project):
+  --profile <name>       Explicit production, development or test profile
+  --allow-project-scripts  Plan install without --ignore-scripts (does not grant authority)
 
 Backlog options (Fix Bugs First — docs/fix-bugs-first.md):
   --kind <bug|feature|incident|debt>
@@ -265,6 +271,8 @@ function parseArgs(argv) {
   } else if (options.command === "wip-status") {
     options.command = "wip";
     options.subcommand = "status";
+  } else if (options.command === "environment") {
+    options.subcommand = args.shift() || null;
   } else if (options.command === "node") {
     options.subcommand = args.shift() || null;
   } else if (options.command === "backlog") {
@@ -317,6 +325,12 @@ function parseArgs(argv) {
         break;
       case "--concurrency":
         options.concurrency = Number(args.shift());
+        break;
+      case "--profile":
+        options.environmentProfile = args.shift();
+        break;
+      case "--allow-project-scripts":
+        options.allowProjectScripts = true;
         break;
       case "--repo":
         {
@@ -537,6 +551,21 @@ async function main() {
   if (options.help || options.command === "help" || !options.command) {
     process.stdout.write(HELP);
     finishCli(0);
+    return;
+  }
+
+  if (options.command === "environment") {
+    try {
+      if (options.subcommand !== "inspect" || options.repos?.length !== 1)
+        throw Error("environment_inspect_requires_one_repo");
+      const result = await inspectNpmEnvironment({repo:options.repoPath,
+        profile:options.environmentProfile, allowProjectScripts:options.allowProjectScripts});
+      console.log(options.human ? formatNpmEnvironment(result) : JSON.stringify(result,null,2));
+      finishCli(result.ok ? 0 : 1);
+    } catch (error) {
+      console.error(JSON.stringify({ok:false,error:error.message}));
+      finishCli(2);
+    }
     return;
   }
 

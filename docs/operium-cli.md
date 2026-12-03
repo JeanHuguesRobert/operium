@@ -39,6 +39,7 @@ Companion surfaces:
 | Surface | Role |
 |---------|------|
 | `operium up` | Observer on any trusted workstation |
+| `operium environment inspect` | Read-only project dependency profile and locked preparation plan |
 | `operium status` / `st` / `sitrep` | Situational report: read-only view of anchor, git, mesh, and FBF gate |
 | `operium next?` / `plan` | Deliberation: prioritized list of next logical steps |
 | `operium next` / `continue` | Execution: executes top recommended next step |
@@ -120,6 +121,19 @@ Or run directly:
 ```bash
 node operium/bin/operium.js up --json
 ```
+
+---
+
+## Command: `operium environment inspect`
+
+```bash
+operium environment inspect --repo PATH --profile production|development|test [--human] [--allow-project-scripts]
+```
+
+See [Project environment profiles](project-environment-profiles.md). Exit 0 means
+that the declared direct dependency checks passed; 1 means missing/mismatched
+packages or a missing test script; 2 means invalid or unsupported input. No
+installation or test is executed by this command.
 
 ---
 

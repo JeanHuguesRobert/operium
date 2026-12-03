@@ -3,7 +3,7 @@
 # Do not store secret values here.
 
 schema: operium.backlog.v1
-updated_at: "2026-11-25"
+updated_at: "2026-12-03"
 owner: Operium
 
 items:
@@ -750,3 +750,22 @@ items:
     opened_at: "2026-10-10"
     closed_at: "2026-10-10"
     notes: "Authorized isolated Fracta deployment; ONA restarted once. Receipt issuecomment-6096412473. No SSH trust changes. One-hour grant."
+
+  - id: OP-FEAT-012
+    kind: feature
+    title: Explicit project dependency profiles and reproducible validation readiness
+    subsystem: tooling
+    priority: p2
+    status: in_progress
+    evidence: >
+      Inox #42: a runtime-only L8 installation lacked development tools;
+      restoring the locked dev dependencies made the full test campaign pass.
+      Local Operium npm profile inspector and seven synthetic tests prepared;
+      L8 production and test direct-pin checks passed on Fracta2.
+    next_action: >
+      Publish the scoped first lot after operator authorization. Reuse existing
+      release preflight and supervised validation; add workspace/package-manager
+      adapters only for evidenced needs. Coordinate resource admission with #82.
+    github_issue: 86
+    opened_at: "2026-12-03"
+    closed_at: null
