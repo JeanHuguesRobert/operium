@@ -56,3 +56,21 @@ The auditor loads the existing Inseme COP event store, uses the original reserva
 ## Verification
 
 Run node --test scripts/test-ops-release-restart.js, then the preflight with the intended pinned release. Check the unit PID/working directory and its loopback health endpoint independently. The historical incident was fixed in the CPKT-2026-011 release; these generic tools are prepared for future reuse and do not modify existing unit files by themselves.
+
+## Super Agile mainline convergence — MCP pilot (2026-12-04)
+
+Apply the [canonical Super Agile policy](https://github.com/JeanHuguesRobert/cogentia/blob/main/instructions/AGENTS.policy-engineering.md#super-agile--forward-only-development-live-reality-tests).
+The existing ONA scheduler can run `convergence:mcp-cogentia` at its normal
+job cadence when Fracta2's local catalogue declares
+`mainline_convergence: {enabled: true, services: [mcp-cogentia.service]}`.
+The worker compares the actual systemd runtime with the remote mainline, prepares
+an exact Git archive, resolves Inox/master, reuses unchanged locked dependencies
+or installs the changed lock, checks imports, and invokes the existing owner-
+delegated broker. It does not create authority, modify a development checkout,
+or roll back. The job result is recorded by the existing ONA event log; the broker
+retains its ticket-bound effect receipt. A failed operation is not success.
+Current pilot retains the running MCP's Inseme and Operium dependency pins.
+A dependency-only revision needs a composite release identity in the deployment
+contract; it must not silently mutate an already active release. These limitations
+remain FBF work before declaring all-service convergence complete. GitHub push
+wake is a subsequent enhancement; the existing periodic scheduler is the fallback.
