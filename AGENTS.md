@@ -48,6 +48,8 @@ boundary, and do not infer availability from a mandate alone.
 
 Apply the [canonical Super Agile engineering policy](https://github.com/JeanHuguesRobert/cogentia/blob/main/instructions/AGENTS.policy-engineering.md#super-agile--forward-only-development-live-reality-tests). Operium owns the operational convergence of active services to their canonical mainlines and relevant dependency revisions: use existing authorized deployment capabilities, observe actual running revisions and health, and treat unintended divergence as FBF. A prepared release or published commit is not a live Reality Test. Optimize time to Reality, discovery and forward repair, not avoidance of every intermediate failure. Record actual blockers in the owning packet; do not introduce new approval ceremonies for acts already covered by standing authority.
 
+**Live-code execution:** under Super Agile, prefer the existing canonical checkout as the execution root, with hot reload or targeted restart and observable source/dependency identity (including uncommitted changes). Do not require release preparation, archives or a composite release identifier unless a concrete runtime or independent authority requirement demands it. The existing pinned-release broker remains an authorized route for services that require it until a suitable live-code route is implemented and verified. Do not bypass its controls. Reconcile concurrent edits and retire redundant artifacts after checking live references.
+
 ## Repository role
 
 `operium` documents operational environments:
