@@ -18,7 +18,7 @@ import {
 import { buildWipStatus, handoffWip, resumeWip } from "../lib/git-wip.js";
 import { invokeTool } from "../lib/invoke-tool.js";
 import { finishCli } from "../lib/cli-exit.js";
-import { inspectNpmEnvironment, formatNpmEnvironment } from "../lib/ops/npm-environment.js";
+import { inspectProjectEnvironment, formatNpmEnvironment } from "../lib/ops/npm-environment.js";
 import { buildOperiumUp, exitCodeForUp } from "../lib/operium-up.js";
 import {
   defaultBacklogPath,
@@ -558,7 +558,7 @@ async function main() {
     try {
       if (options.subcommand !== "inspect" || options.repos?.length !== 1)
         throw Error("environment_inspect_requires_one_repo");
-      const result = await inspectNpmEnvironment({repo:options.repoPath,
+      const result = await inspectProjectEnvironment({repo:options.repoPath,
         profile:options.environmentProfile, allowProjectScripts:options.allowProjectScripts});
       console.log(options.human ? formatNpmEnvironment(result) : JSON.stringify(result,null,2));
       finishCli(result.ok ? 0 : 1);

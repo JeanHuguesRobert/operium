@@ -56,3 +56,38 @@ test('CLI returns typed JSON and distinct readiness/argument exit codes; no writ
   await f.install('runtime','1.1.0');const ready=run(['--profile','production','--human']);assert.equal(ready.status,0,ready.stderr);assert.match(ready.stdout,/direct checks passed/);
   assert.deepEqual(await readFile(path.join(f.repo,'package-lock.json')),original);
 });
+
+test('pnpm workspace: pins, peer auto-installation, duplicate dev and override',async t=>{
+  const {inspectPnpmEnvironment}=await import('../lib/ops/pnpm-environment.js');
+  const {symlink}=await import('node:fs/promises');
+  const f=await fixture(t,{packageManager:'pnpm@10.28.2',dependencies:{runtime:'^1'},devDependencies:{runtime:'^1',runner:'^2'},peerDependencies:{peer:'^3'}});
+  await f.save('packages/lib/package.json',{name:'lib',version:'1.0.0',dependencies:{root:'workspace:*'}});
+  await f.save('pnpm-lock.yaml',{lockfileVersion:'9.0',settings:{autoInstallPeers:true},overrides:{runner:'2.2.0'},importers:{
+    '.':{dependencies:{runtime:{specifier:'^1',version:'1.1.0'},peer:{specifier:'^3',version:'3.0.0'}},devDependencies:{runner:{specifier:'2.2.0',version:'2.2.0(peer@3.0.0)'}}},
+    'packages/lib':{dependencies:{root:{specifier:'workspace:*',version:'link:../..'}}}
+  }});
+  await f.install('runtime','1.1.0');await f.install('peer','3.0.0');await f.install('runner','2.1.0');
+  await mkdir(path.join(f.repo,'packages/lib/node_modules'),{recursive:true});
+  await symlink(f.repo,path.join(f.repo,'packages/lib/node_modules/root'),'dir');
+  let r=await inspectPnpmEnvironment({repo:f.repo,profile:'test'});
+  assert.equal(r.schema,'operium.pnpm-environment.v1');assert.equal(r.checks.length,4);assert(!r.ok);
+  assert.equal(r.checks.find(c=>c.name==='runner').state,'version_mismatch');
+  await f.install('runner','2.2.0');r=await inspectPnpmEnvironment({repo:f.repo,profile:'test'});assert(r.ok);
+  assert.equal(r.plan.execution,'not_performed');assert(r.plan.install_argv.includes('--frozen-lockfile'));
+  assert((await inspectPnpmEnvironment({repo:f.repo,profile:'production'})).ok);
+  f.manifest.dependencies.runtime='^9';await f.save('package.json',f.manifest);
+  await assert.rejects(inspectPnpmEnvironment({repo:f.repo,profile:'test'}),/manifest_lockfile_mismatch/);
+});
+
+test('pnpm 12 multi-document lock: validate toolchain separately from application pins',async t=>{
+  const {inspectPnpmEnvironment}=await import('../lib/ops/pnpm-environment.js');
+  const f=await fixture(t,{packageManager:'pnpm@12.26.0'});
+  const lock={lockfileVersion:'9.0',importers:{'.':{dependencies:{runtime:{specifier:'^1.0.0',version:'1.1.0'}},devDependencies:{runner:{specifier:'^2.0.0',version:'2.2.0'}}}}};
+  const tools={lockfileVersion:'9.0',importers:{'.':{packageManagerDependencies:{pnpm:{specifier:'12.26.0',version:'12.26.0'}}}}};
+  const save=()=>writeFile(path.join(f.repo,'pnpm-lock.yaml'),'---\n'+JSON.stringify(tools)+'\n---\n'+JSON.stringify(lock)+'\n');
+  await save();await f.install('runtime','1.1.0');await f.install('runner','2.2.0');
+  const r=await inspectPnpmEnvironment({repo:f.repo,profile:'test'});
+  assert(r.ok);assert.equal(r.toolchain.version,'12.26.0');assert.equal(r.checks.length,2);
+  tools.importers['.'].packageManagerDependencies.pnpm.version='12.25.0';await save();
+  await assert.rejects(inspectPnpmEnvironment({repo:f.repo,profile:'test'}),/pnpm_toolchain_lock_mismatch/);
+});

@@ -25,7 +25,7 @@ Neither implies authority to install, publish or deploy.
 Use the project's declared package manager and lockfile, not a global preference.
 Do not update a dependency or regenerate a lockfile merely to restore missing
 installed packages. The first adapter supports standalone npm projects with a v2
-or v3 package-lock.json; pnpm/yarn workspaces require their own adapters.
+or v3 package-lock.json; the pnpm adapter supports lockfile v9 importers, direct registry pins and local workspace links. Yarn requires its own adapter.
 
 ## Observe and prepare
 
@@ -48,6 +48,43 @@ project that requires lifecycle scripts, request a plan with
 grant permission to execute. Verify npm configuration, node version, and
 project-specific prerequisites before execution. Some native modules or project
 bootstrap links require a permitted lifecycle script; verify actual functionality.
+
+## pnpm workspace inspection and modernization
+
+The same inspect command selects the pnpm adapter from the root packageManager
+declaration. It compares importer specifiers, direct installed package versions
+and workspace link targets. The report is `operium.pnpm-environment.v1`.
+It covers lockfile importers, not discovery of new workspaces absent from the
+lockfile, and does not establish transitive integrity or runtime readiness.
+
+Principal direction (2026-12-03): target the most recent validated stable
+versions, preferring current LTS for runtimes where available. Separate locked
+environment restoration from modernization. Prepare upgrades in a disposable
+execution locality (prefer existing hosted CI for public project validation
+where appropriate), test the exact toolchain and lockfile, and return evidence
+and proposed source changes. Do not silently upgrade active services. A cache
+is keyed by toolchain, lockfile, platform and relevant installation profile,
+and is not evidence that the environment is ready.
+
+Initial Reality Probe on Fracta2 (2026-12-03): Inseme, 31 lockfile importers,
+386 required direct dependency checks: 193 matching, 184 version mismatches,
+9 missing; Cogentia, four importers, 32 checks: 18 matching, 14 missing.
+These are per-importer counts, not unique packages. Inseme COP Core locked
+Vitest 5.0.1 and TypeScript 7.0.2 while installed versions were 1.6.1 and
+5.9.3. No installation or lockfile change was performed by the probe.
+Use the existing GitHub Compute Fabric for bounded modernization campaigns;
+Reality Tests on 2026-12-03 validated Node 26.14.0 and pnpm 12.26.0
+on pinned public Inseme and Cogentia revisions, with Deno 2.9.6 for Magistral.
+pnpm 12 adds a separate YAML document locking the package manager; application
+dependency documents were structurally identical before and after migration.
+Move overrides to pnpm-workspace.yaml and explicitly migrate the lifecycle
+allowlist to allowBuilds. The inspector handles both lockfile layouts and checks
+the separate toolchain pin. For Deno consuming a pnpm-managed workspace, the
+Magistral probe used manual nodeModulesDir and an explicit COP Core subpath map.
+Evidence: Inseme runs 47219390300 and 47219389363; both typed probe reports
+validated true. These are isolated validation results, not deployments.
+Publication must reconcile deployment-triggering workflows and platform-pinned
+package managers separately; never silently trigger a production release.
 
 ## Apply and verify with existing capabilities
 
