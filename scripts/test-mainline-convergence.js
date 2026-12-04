@@ -15,3 +15,18 @@ test('pilot is explicitly enabled on the owning node only',()=>{
   assert.equal(jobs({...node,mainline_convergence:{enabled:false}},'fracta2').length,0);
   assert.equal(jobs(node,'fracta2',{ONA_JOBS:'0'}).length,0);
 });
+
+import {loadRegistry} from '../lib/registry.js';
+import {mkdtempSync,writeFileSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+test('catalogue file survives normalization into scheduled job',()=>{
+ const d=mkdtempSync(join(tmpdir(),'ona-convergence-'));
+ try {
+  const p=join(d,'resources.yaml');
+  writeFileSync(p,JSON.stringify({nodes:[{hostname:'fracta2',resource_id:'resource://fracta2',mainline_convergence:{enabled:true,services:['mcp-cogentia.service']}}]}));
+  const catalogue=loadRegistry({registryPath:p});
+  assert.ok(catalogue.ok);
+  assert.ok(resolveNodeJobs({catalogue,hostname:'fracta2',env:{}}).some(j=>j.job_id==='convergence:mcp-cogentia'));
+ } finally {rmSync(d,{recursive:true,force:true});}
+});
