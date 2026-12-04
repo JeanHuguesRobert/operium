@@ -44,6 +44,10 @@ corpus-level mandate and traceability invariant; Operium records service health,
 capability availability, and recovery evidence. Do not treat hidden configuration as a security
 boundary, and do not infer availability from a mandate alone.
 
+## Super Agile operational convergence
+
+Apply the [canonical Super Agile engineering policy](https://github.com/JeanHuguesRobert/cogentia/blob/main/instructions/AGENTS.policy-engineering.md#super-agile--forward-only-development-live-reality-tests). Operium owns the operational convergence of active services to their canonical mainlines and relevant dependency revisions: use existing authorized deployment capabilities, observe actual running revisions and health, and treat unintended divergence as FBF. A prepared release or published commit is not a live Reality Test. Optimize time to Reality, discovery and forward repair, not avoidance of every intermediate failure. Record actual blockers in the owning packet; do not introduce new approval ceremonies for acts already covered by standing authority.
+
 ## Repository role
 
 `operium` documents operational environments:
