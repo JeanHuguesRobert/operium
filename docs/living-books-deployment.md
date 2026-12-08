@@ -35,7 +35,7 @@ provenance:
 
 ## 1. Overview and Invariants
 
-This document records the operational topology, origin layout, edge routing, and public DNS records for the federation of **12 Living Books with recorded public deployments** across `acorsica.org` and `baronsmariani.org`.
+This document records the operational topology, origin layout, edge routing, and public DNS records for the federation of **13 Living Books with recorded public deployments** across `acorsica.org` and `baronsmariani.org`.
 
 In accordance with Cogentia/Operium doctrine:
 1. **Separation of Corpus and Projection:** The sovereign editorial corpus lives in `barons-Mariani/projects/<book>/`; static projections (`site/`) are compiled and deployed to `/srv/www/<book>/current`.
@@ -61,6 +61,7 @@ In accordance with Cogentia/Operium doctrine:
 | 10 | `suicide-corse` | `suicidecorse.baronsmariani.org` | `baronsmariani.org` | `CNAME suicidecorse -> fracta.fractavolta.com` | `fracta2:/srv/www/suicidecorse/current` | **LIVE (Active)** |
 | 11 | `rise-and-fall` | `riseandfall.baronsmariani.org` | `baronsmariani.org` | `CNAME riseandfall -> fracta.fractavolta.com` | `fracta2:/srv/www/riseandfall/current` | **LIVE (Active)** |
 | 12 | `musee` | `museum.baronsmariani.org` | `baronsmariani.org` | **VERIFIED:** `CNAME museum -> fracta.fractavolta.com`, DNS-only, TTL Auto | `fracta2:/srv/www/musee/current` → release `f7f8ef131b5f` | **LIVE: HTTPS 200 + Boutique 200** (2026-11-15) |
+| 13 | `orta` | `orta.acorsica.org` | `acorsica.org` | `CNAME orta -> fracta.fractavolta.com`, DNS-only, TTL Auto | `fracta2:/srv/www/orta/current` | **LIVE_VERIFIED** (2026-12-08, HTTPS 200 and 13/13 receipt-matched files) |
 
 ---
 
@@ -88,6 +89,7 @@ CNAME  privai     fracta.fractavolta.com    DNS only       Auto
 CNAME  1755       fracta.fractavolta.com    DNS only       Auto
 CNAME  capable    fracta.fractavolta.com    DNS only       Auto (canonical HTTPS verified 2026-11-26; legacy redirect observation superseded)
 CNAME  napoleon   fracta.fractavolta.com    DNS only       Auto
+CNAME  orta       fracta.fractavolta.com    DNS only       Auto
 ```
 
 ---
@@ -275,3 +277,24 @@ answer NXDOMAIN for Orta. Status ORIGIN_VERIFIED, not LIVE_VERIFIED.
 Only the DNS-only CNAME and subsequent public TLS/content verification
 remain. Retain the detached receipt in the existing receipt directory
 after checking the local inventory; it is not a public HTTPS receipt.
+
+### 2026-12-08 — Orta public HTTPS verified
+
+Supersedes the November 27 DNS/origin-only checkpoint. Cloudflare created
+the DNS-only CNAME `orta.acorsica.org -> fracta.fractavolta.com` with
+automatic TTL; a second authenticated provider query confirmed parity.
+Both authoritative nameservers and independent public recursive resolvers
+returned the desired CNAME and public IPv4. The existing Operium provisioner
+ran on Fracta2 through `host.process.run(normal)` with the existing Inseme
+process configuration and JHN Vault fallback; no secret was disclosed.
+COP effect trace: `hct_e60af894-8746-4be4-856b-98b57d881bb2`.
+
+Caddy obtained the certificate at 12:31:33 UTC on December 8, without
+additional configuration changes. At 19:09 UTC public HTTPS returned 200
+with valid TLS. All 13 public files subsequently matched the sizes and
+SHA-256 digests in the existing detached preparation receipt (receipt SHA-256
+`54268813b6a5edfd759fc6bb132add707b6606b626c330de40ee46e82129d553`,
+tree SHA-256 `60446b1e64e01ad375f63e8de9689640f9b868f17d7827580bd6c7ab0dd0d6f1`).
+The active pointer is unchanged. Status: **LIVE_VERIFIED** for this working,
+non-frozen projection; no new edition or recurring publication is implied.
+See [Cogentia #348](https://github.com/JeanHuguesRobert/cogentia/issues/348).
