@@ -99,7 +99,7 @@ def inventory(path):
     finally: os.close(fd)
 
 
-def candidate(path, book, host, receipt_sha):
+def candidate(path, book, host, receipt_sha, *, composed=False):
     if not SHA.fullmatch(receipt_sha): raise ValueError('Expected exact receipt SHA-256')
     fd = directory_fd(path)
     try:
@@ -109,13 +109,34 @@ def candidate(path, book, host, receipt_sha):
         if (r.get('schema'), r.get('book_id'), r.get('canonical_host'), r.get('status'), r.get('outcome')) != ('living-book.resource-release/v1',book,host,'working-non-frozen','RELEASE_PREPARED'):
             raise ValueError('Receipt identity or state mismatch')
         wanted = r.get('tree_sha256',''); base = r.get('base_tree_sha256','')
-        if not SHA.fullmatch(wanted) or not SHA.fullmatch(base) or r.get('release') != book+'-resources-'+wanted or path.name != r['release']:
+        if not SHA.fullmatch(wanted) or not SHA.fullmatch(base):
+            raise ValueError('Release identity mismatch')
+        if composed:
+            if book != 'capable' or host != 'capable.acorsica.org' or r.get('deployment_owner') != 'capable canonical working deployer':
+                raise ValueError('Unexpected composition owner')
+            payload = {n: v for n, v in r['files'].items() if n != 'candidate-deploy.json'}
+            identity = r.get('payload_tree_sha256', '')
+            if not SHA.fullmatch(identity) or tree(payload) != identity or 'candidate-deploy.json' not in r['files']:
+                raise ValueError('Composed payload identity mismatch')
+            expected = 'capable-work-' + identity
+        else:
+            expected = book+'-resources-'+wanted
+        if r.get('release') != expected or path.name != expected:
             raise ValueError('Release identity mismatch')
         sitefd = os.open('site', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
         try: files = snapshot(sitefd)
         finally: os.close(sitefd)
         if not files or metadata(files) != r['files'] or tree(r['files']) != wanted:
             raise ValueError('Candidate bytes differ from receipt')
+        if composed:
+            public = json.loads(files['candidate-deploy.json'], object_pairs_hook=unique)
+            if (public.get('schema') != 'capable.canonical-working-deploy.v2'
+                    or public.get('release') != expected
+                    or public.get('payload_tree_sha256') != identity
+                    or public.get('resource_files') != r.get('resource_files')
+                    or public.get('resource_files') != {n:v for n,v in r['files'].items() if n.startswith('ressources/')}
+                    or 'ressources/index.html' not in files):
+                raise ValueError('Composed public receipt mismatch')
         return r, raw, files
     finally: os.close(fd)
 
@@ -139,21 +160,34 @@ def check_current(site, releases, old, r):
     if active.parent != releases or dest.is_symlink(): raise ValueError('Unexpected release path')
     if dest.exists() and inventory(dest) != r['files']: raise ValueError('Existing release differs')
     if active == dest: return False
-    if active != releases/old or tree(inventory(active)) != r['base_tree_sha256']:
+    active_files = inventory(active)
+    if active != releases/old or tree(active_files) != r['base_tree_sha256']:
         raise ValueError('Current changed since preparation')
+    if r['book_id'] == 'capable':
+        for name, info in active_files.items():
+            if name in ('book.html', 'book.pdf', 'book.epub') or name.startswith('editions/'):
+                if r['files'].get(name) != info:
+                    raise ValueError('Composed release changes durable edition: '+name)
     return True
 
 
-def execute(webroot, book, slug, host, old, path, receipt_sha, apply=False):
+def _execute(webroot, book, slug, host, old, path, receipt_sha, apply=False, *, composed=False):
     if not SLUG.fullmatch(book) or not SLUG.fullmatch(slug) or not HOST.fullmatch(host) or not RELEASE.fullmatch(old) or old in ('.','..'):
         raise ValueError('Invalid deployment target')
-    if book == 'capable' or slug == 'capable': raise ValueError('Capable is owned by its existing recurrent deployer; migrate that owner first')
-    r, raw, files = candidate(path, book, host, receipt_sha)
-    site, releases = site_directory(webroot, slug, apply)
+    if composed:
+        if (book, slug, host) != ('capable', 'capable', 'capable.acorsica.org'):
+            raise ValueError('Invalid composed owner target')
+        if apply and webroot == WEBROOT and os.geteuid() != 0:
+            raise ValueError('Capable activation requires its existing root owner')
+    elif book == 'capable' or slug == 'capable':
+        raise ValueError('Capable is owned by its existing recurrent deployer; migrate that owner first')
+    r, raw, files = candidate(path, book, host, receipt_sha, composed=composed)
+    site, releases = site_directory(webroot, slug, apply and not composed)
     def result(status, needed):
         return {'book_id':book,'status':status,'release':r['release'],'tree_sha256':r['tree_sha256'],'receipt_sha256':receipt_sha,'activation_needed':needed,'files':len(files)}
     if not apply: return result('PRECHECK_PASS', check_current(site,releases,old,r))
-    lockfd = os.open(site/'.living-book-deploy.lock', os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW|os.O_NONBLOCK, 0o600)
+    lock_name = '.capable-working-deploy.lock' if composed else '.living-book-deploy.lock'
+    lockfd = os.open(site/lock_name, os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW|os.O_NONBLOCK, 0o600)
     with os.fdopen(lockfd,'r+b') as lock:
         st=os.fstat(lock.fileno())
         if not stat.S_ISREG(st.st_mode) or st.st_uid != os.geteuid(): raise ValueError('Unexpected deployment lock')
@@ -184,9 +218,19 @@ def execute(webroot, book, slug, host, old, path, receipt_sha, apply=False):
         return result('ACTIVATED_VERIFIED',True)
 
 
+def execute(webroot, book, slug, host, old, path, receipt_sha, apply=False):
+    return _execute(webroot, book, slug, host, old, path, receipt_sha, apply)
+
+
+def execute_capable_owner(webroot, old, path, receipt_sha, apply=False):
+    """Only the existing Capable owner entrypoint may call this adapter."""
+    return _execute(webroot, 'capable', 'capable', 'capable.acorsica.org',
+                    old, path, receipt_sha, apply, composed=True)
+
+
 def verify_live(webroot, receipts, book, slug, host, path, receipt_sha, persist=False, fetch=None):
     if not SLUG.fullmatch(book) or not SLUG.fullmatch(slug) or not HOST.fullmatch(host): raise ValueError('Invalid target')
-    r, raw, files = candidate(path,book,host,receipt_sha)
+    r, raw, files = candidate(path,book,host,receipt_sha, composed=(book,slug,host)==("capable","capable","capable.acorsica.org"))
     site,releases=site_directory(webroot,slug,False)
     if not (site/'current').is_symlink() or (site/'current').resolve(strict=True)!=releases/r['release'] or inventory(releases/r['release'])!=r['files']:
         raise ValueError('Active release differs')

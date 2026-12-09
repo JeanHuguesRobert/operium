@@ -40,4 +40,35 @@ with tempfile.TemporaryDirectory(prefix='lbf-activation-test-') as td:
         assert m.verify_live(web,receipts,book,slug,host,candidate,sha,True,fetch)['receipt_persisted']
         (current.resolve()/'book.pdf').write_bytes(b'corrupt'); reject(call,'Existing release differs')
     reject(lambda:m.execute(web,'capable','capable','capable.example','legacy',candidate,sha),'existing recurrent deployer')
+    # Composed Capable keeps the existing owner's lock and naming convention.
+    book=slug='capable'; host='capable.acorsica.org'
+    site=web/slug; releases=site/'releases'; releases.mkdir(parents=True)
+    old=releases/'legacy'; old.mkdir()
+    (old/'book.pdf').write_bytes(b'durable')
+    (site/'current').symlink_to(old)
+    data={'book.pdf':b'durable','index.html':b'new','ressources/index.html':b'index'}
+    resources={'ressources/index.html':m.metadata(data)['ressources/index.html']}
+    payload=m.tree(m.metadata(data)); name='capable-work-'+payload
+    data['candidate-deploy.json']=json.dumps({'schema':'capable.canonical-working-deploy.v2',
+        'release':name,'payload_tree_sha256':payload,'resource_files':resources}).encode()
+    c=root/name; (c/'site').mkdir(parents=True)
+    for n,b in data.items():
+        p=c/'site'/n; p.parent.mkdir(parents=True,exist_ok=True); p.write_bytes(b)
+    meta=m.metadata(data)
+    r={'schema':'living-book.resource-release/v1','book_id':book,'canonical_host':host,
+       'status':'working-non-frozen','outcome':'RELEASE_PREPARED',
+       'deployment_owner':'capable canonical working deployer','release':name,
+       'tree_sha256':m.tree(meta),'base_tree_sha256':m.tree(m.inventory(old)),
+       'payload_tree_sha256':payload,'resource_files':resources,'files':meta}
+    raw=json.dumps(r).encode(); (c/'receipt.json').write_bytes(raw); sha=m.digest(raw)
+    assert m.execute_capable_owner(web,'legacy',c,sha)['activation_needed']
+    reject(lambda:m.execute(web,book,slug,host,'legacy',c,sha,True),'existing recurrent deployer')
+    reject(lambda:m.execute_capable_owner(web,'wrong',c,sha,True),'Current changed')
+    assert m.execute_capable_owner(web,'legacy',c,sha,True)['status']=='ACTIVATED_VERIFIED'
+    assert (site/'.capable-working-deploy.lock').is_file()
+    assert not (site/'.living-book-deploy.lock').exists()
+    assert m.execute_capable_owner(web,'legacy',c,sha,True)['status']=='CURRENT_VERIFIED'
+    assert m.verify_live(web,receipts,book,slug,host,c,sha,True,
+        lambda url:data[url.split(host+'/',1)[1]])['status']=='LIVE_VERIFIED'
+    assert (old/'book.pdf').read_bytes()==b'durable'
 print('LIVING_BOOK_ACTIVATION_TEST_PASS')
