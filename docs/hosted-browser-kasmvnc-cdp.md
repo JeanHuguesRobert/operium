@@ -264,12 +264,23 @@ if sustained, wake the browser. The existing VNC health check stays unchanged.
 
 The synthetic supervisor regression verifies connection protection, probe
 failure protection, clean sleep, no immediate respawn, and connection-driven
-restart with the session-restore flag. It does not prove actual Brave profile
-restoration. Before enabling for existing workspaces, verify the live launch
-templates and perform a real disposable-profile sleep/wake test. Then stage
-one human-only workspace at a time with a clean initial shutdown, verify
-tab restoration and measure cgroup memory before and after. No deployment,
-configuration change or live session stop is claimed here.
+restart with the session-restore flag.
+
+Reality evidence, 2026-12-09: the Principal ran
+`python3 scripts/ops/hosted-browser-rejuvenation-reality-test.py`
+from his ordinary SSH session on Fracta2. Brave 156.1.98.60 opened two fixture
+tabs, closed normally via CDP, restored both tabs with
+`--restore-last-session`, and closed normally again. The test used a
+disposable headless profile, not a live workspace. The MCP Unix context had
+previously failed to initialize the Chromium sandbox; no sandbox disabling
+was used. The full hosted VNC wake path remains to be tested.
+
+The existing workspace configuration CLI accepts
+`--idle-mode human-only --idle-seconds 1800` and
+`--idle-mode disabled`. Stage one human-only workspace at a time with a
+clean initial shutdown, verify tab restoration and measure cgroup memory
+before and after. No deployment, configuration change or live session stop
+is claimed here.
 
 Full desktop dormancy is a separate later increment: the router would need
 to wake the VNC service before forwarding an authorized connection, and the

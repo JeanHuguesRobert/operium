@@ -11,6 +11,7 @@ Usage:
     [--session kiosk|desktop] [--assurance lab-sesame|mesh-session|future-idp]
     [--bind public|mesh] [--waiver none|principal-lab]
     [--chrome-restart on-exit|off] [--cooldown SECONDS]
+    [--idle-mode disabled|human-only] [--idle-seconds SECONDS]
     [--restart] [--dry-run]
 
 Writes /etc/operium/hosted-browser/<unix>.env after hosted-workspace-policy.sh
@@ -29,6 +30,8 @@ bind=''
 waiver=''
 chrome_restart=''
 cooldown=''
+idle_mode=''
+idle_seconds=''
 do_restart=false
 dry_run=false
 
@@ -41,6 +44,8 @@ while (($#)); do
     --waiver) waiver="${2:-}"; shift 2 ;;
     --chrome-restart) chrome_restart="${2:-}"; shift 2 ;;
     --cooldown) cooldown="${2:-}"; shift 2 ;;
+    --idle-mode) idle_mode="${2:?missing idle mode}"; shift 2 ;;
+    --idle-seconds) idle_seconds="${2:?missing idle seconds}"; shift 2 ;;
     --restart) do_restart=true; shift ;;
     --dry-run) dry_run=true; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -96,10 +101,43 @@ browser_binary="$(read_env HOSTED_BROWSER_BINARY "")"
 max_crash_streak="$(read_env HOSTED_BROWSER_MAX_CRASH_STREAK 5)"
 load_extension="$(read_env HOSTED_BROWSER_LOAD_EXTENSION "")"
 
+previous_idle_mode="$(read_env HOSTED_BROWSER_IDLE_MODE disabled)"
+if [[ -z "$idle_mode" ]]; then
+  idle_mode="$previous_idle_mode"
+fi
+if [[ -z "$idle_seconds" ]]; then
+  if [[ "$idle_mode" == disabled ]]; then
+    idle_seconds=0
+  elif [[ "$previous_idle_mode" == human-only ]]; then
+    idle_seconds="$(read_env HOSTED_BROWSER_IDLE_SECONDS 1800)"
+  else
+    idle_seconds=1800
+  fi
+fi
+if [[ "$idle_mode" == disabled ]]; then
+  if [[ "$idle_seconds" != 0 ]]; then
+    echo "disabled idle policy requires zero seconds" >&2
+    exit 64
+  fi
+elif [[ "$idle_mode" == human-only ]]; then
+  if ! [[ "$idle_seconds" =~ ^[1-9][0-9]{0,5}$ ]]; then
+    echo "human-only idle seconds must be 1..999999" >&2
+    exit 64
+  fi
+  if [[ "$chrome_restart" != on-exit || -n "$load_extension" ]]; then
+    echo "human-only dormancy requires on-exit restart and no configured automation extension" >&2
+    exit 75
+  fi
+else
+  echo "--idle-mode must be disabled or human-only" >&2
+  exit 64
+fi
+
+
 plan() { printf '[plan] %s\n' "$*"; }
 
 if "$dry_run"; then
-  plan "write ${env_file} session=${session} assurance=${assurance} bind=${bind} waiver=${waiver} chrome_restart=${chrome_restart} cooldown=${cooldown}"
+  plan "write ${env_file} session=${session} assurance=${assurance} bind=${bind} waiver=${waiver} chrome_restart=${chrome_restart} cooldown=${cooldown} idle_mode=${idle_mode} idle_seconds=${idle_seconds}"
   "$do_restart" && plan "systemctl restart hosted-browser@${unix_user}.service"
   exit 0
 fi
@@ -123,7 +161,9 @@ trap 'rm -f "$tmp"' EXIT
     "HOSTED_ASSURANCE_WAIVER=${waiver}" \
     "HOSTED_CHROME_RESTART=${chrome_restart}" \
     "HOSTED_CHROME_COOLDOWN_SECONDS=${cooldown}" \
-    "HOSTED_BROWSER_MAX_CRASH_STREAK=${max_crash_streak}"
+    "HOSTED_BROWSER_MAX_CRASH_STREAK=${max_crash_streak}" \
+    "HOSTED_BROWSER_IDLE_MODE=${idle_mode}" \
+    "HOSTED_BROWSER_IDLE_SECONDS=${idle_seconds}"
   if [[ -n "$browser_binary" ]]; then
     printf 'HOSTED_BROWSER_BINARY=%s\n' "$browser_binary"
   fi
@@ -137,7 +177,7 @@ trap 'rm -f "$tmp"' EXIT
 if [[ -f "$env_file" ]]; then
   while IFS= read -r original || [[ -n "$original" ]]; do
     case "$original" in
-      HOSTED_BROWSER_DISPLAY=*|HOSTED_BROWSER_START_URL=*|HOSTED_BROWSER_RFB_PORT=*|HOSTED_SESSION=*|HOSTED_ASSURANCE=*|HOSTED_BIND=*|HOSTED_ASSURANCE_WAIVER=*|HOSTED_CHROME_RESTART=*|HOSTED_CHROME_COOLDOWN_SECONDS=*|HOSTED_BROWSER_MAX_CRASH_STREAK=*|HOSTED_BROWSER_BINARY=*|HOSTED_BROWSER_LOAD_EXTENSION=*)
+      HOSTED_BROWSER_DISPLAY=*|HOSTED_BROWSER_START_URL=*|HOSTED_BROWSER_RFB_PORT=*|HOSTED_SESSION=*|HOSTED_ASSURANCE=*|HOSTED_BIND=*|HOSTED_ASSURANCE_WAIVER=*|HOSTED_CHROME_RESTART=*|HOSTED_CHROME_COOLDOWN_SECONDS=*|HOSTED_BROWSER_MAX_CRASH_STREAK=*|HOSTED_BROWSER_BINARY=*|HOSTED_BROWSER_LOAD_EXTENSION=*|HOSTED_BROWSER_IDLE_MODE=*|HOSTED_BROWSER_IDLE_SECONDS=*)
         ;;
       *) printf '%s\n' "$original" >> "$tmp" ;;
     esac
@@ -149,5 +189,5 @@ if "$do_restart"; then
   systemctl restart "hosted-browser@${unix_user}.service"
 fi
 
-printf 'Configured %s: session=%s assurance=%s bind=%s waiver=%s\n' \
-  "$unix_user" "$session" "$assurance" "$bind" "$waiver"
+printf 'Configured %s: session=%s assurance=%s bind=%s waiver=%s idle_mode=%s idle_seconds=%s\n' \
+  "$unix_user" "$session" "$assurance" "$bind" "$waiver" "$idle_mode" "$idle_seconds"
