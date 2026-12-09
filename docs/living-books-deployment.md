@@ -35,10 +35,10 @@ provenance:
 
 ## 1. Overview and Invariants
 
-This document records the operational topology, origin layout, edge routing, and public DNS records for the federation of **13 Living Books with recorded public deployments** across `acorsica.org` and `baronsmariani.org`.
+This document records the operational topology, origin layout, edge routing, and public DNS records for the federation of **13 Living Books with recorded public deployments, plus Cogentia at DNS_VERIFIED** across `acorsica.org` and `baronsmariani.org`.
 
 In accordance with Cogentia/Operium doctrine:
-1. **Separation of Corpus and Projection:** The sovereign editorial corpus lives in `barons-Mariani/projects/<book>/`; static projections (`site/`) are compiled and deployed to `/srv/www/<book>/current`.
+1. **Separation of Corpus and Projection:** The sovereign editorial corpus lives in `barons-Mariani/projects/<book>/` or, for Cogentia, `cogentia/projects/cogentia/`; static projections (`site/`) are compiled and deployed to `/srv/www/<book>/current`.
 2. **Two-Tier Topology:**
    - **Tier 1 (Public Edge Gateway — `fracta`):** Terminates TLS with automatic ACME Let's Encrypt / ZeroSSL certificates and reverse-proxies via Tailscale (`http://100.84.109.87:80`) to the origin.
    - **Tier 2 (Origin Content Server — `fracta2`):** Caddy listens on `:80` (modular vhosts in `/etc/caddy/Caddyfile.d/*.caddy`) and serves the static files from `/srv/www/<book>/current`.
@@ -62,6 +62,7 @@ In accordance with Cogentia/Operium doctrine:
 | 11 | `rise-and-fall` | `riseandfall.baronsmariani.org` | `baronsmariani.org` | `CNAME riseandfall -> fracta.fractavolta.com` | `fracta2:/srv/www/riseandfall/current` | **LIVE (Active)** |
 | 12 | `musee` | `museum.baronsmariani.org` | `baronsmariani.org` | **VERIFIED:** `CNAME museum -> fracta.fractavolta.com`, DNS-only, TTL Auto | `fracta2:/srv/www/musee/current` → release `f7f8ef131b5f` | **LIVE: HTTPS 200 + Boutique 200** (2026-11-15) |
 | 13 | `orta` | `orta.acorsica.org` | `acorsica.org` | `CNAME orta -> fracta.fractavolta.com`, DNS-only, TTL Auto | `fracta2:/srv/www/orta/current` | **LIVE_VERIFIED** (2026-12-08, HTTPS 200 and 13/13 receipt-matched files) |
+| 14 | `cogentia` | `cogentia.acorsica.org` | `acorsica.org` | `CNAME cogentia -> fracta.fractavolta.com`, DNS-only, TTL Auto | planned: `fracta2:/srv/www/cogentia/current` | **DNS_VERIFIED** (2026-12-09; origin and HTTPS not yet live) |
 
 ---
 
@@ -90,6 +91,7 @@ CNAME  1755       fracta.fractavolta.com    DNS only       Auto
 CNAME  capable    fracta.fractavolta.com    DNS only       Auto (canonical HTTPS verified 2026-11-26; legacy redirect observation superseded)
 CNAME  napoleon   fracta.fractavolta.com    DNS only       Auto
 CNAME  orta       fracta.fractavolta.com    DNS only       Auto
+CNAME  cogentia   fracta.fractavolta.com    DNS only       Auto
 ```
 
 ---
@@ -298,3 +300,7 @@ tree SHA-256 `60446b1e64e01ad375f63e8de9689640f9b868f17d7827580bd6c7ab0dd0d6f1`)
 The active pointer is unchanged. Status: **LIVE_VERIFIED** for this working,
 non-frozen projection; no new edition or recurring publication is implied.
 See [Cogentia #348](https://github.com/JeanHuguesRobert/cogentia/issues/348).
+
+### 2026-12-09 — Cogentia public DNS verified (origin pending)
+
+During launch dogfooding (Cogentia #354/#356), the bounded Operium DNS provisioner from commit d72494a created the DNS-only CNAME `cogentia.acorsica.org -> fracta.fractavolta.com` (TTL Auto). The exact minted COP effect grant was passed unchanged; effect trace `hct_b70ab120-df40-4650-9bd1-2fd75988f606` settled successfully. Both Cloudflare authoritative nameservers and public resolvers 1.1.1.1 and 8.8.8.8 returned the record. An independent authenticated provider readback through the existing standing mission, with both optional mandate and grant omitted, returned UNCHANGED and settled the canonical v10 JHN budget (trace `hct_f69d0877-7f88-429a-9fcf-00cfe3782f3d`). No origin or Caddy vhost was installed; HTTPS failed during TLS negotiation. Status DNS_VERIFIED, not LIVE_VERIFIED. Next: generic Living Book origin provisioning from the receipt-verified 14-file candidate, followed by public TLS and byte verification. No change to other hosts. See Cogentia #285 for the corrected admission diagnosis.
