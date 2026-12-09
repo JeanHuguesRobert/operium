@@ -15,8 +15,9 @@ const mode = process.env.MOCK_CLOUDFLARE_MODE
 
 if (mode) {
   process.env.CLOUDFLARE_API_TOKEN = 'fixture-only-never-a-real-token'
-  const expectZone = mode === 'services' || mode.startsWith('orta-') ? 'acorsica.org' : 'baronsmariani.org'
-  const expectName = mode === 'services' ? 'services.acorsica.org' : mode.startsWith('orta-') ? 'orta.acorsica.org' : 'museum.baronsmariani.org'
+  const site = mode === 'services' ? 'services' : mode.startsWith('orta-') ? 'orta' : mode.startsWith('cogentia-') ? 'cogentia' : 'museum'
+  const expectZone = site === 'museum' ? 'baronsmariani.org' : 'acorsica.org'
+  const expectName = `${site}.${expectZone}`
   const expectTarget = 'fracta.fractavolta.com'
   globalThis.fetch = async (url, opts = {}) => {
     const method = opts.method || 'GET'
@@ -32,13 +33,13 @@ if (mode) {
     }
     if (path === '/zones/fixed-fixture-zone/dns_records' && method === 'GET') {
       assert.equal(u.searchParams.get('name'), expectName)
-      const result = mode === 'existing' ? [{type:'CNAME',name:expectName,content:expectTarget+'.',proxied:false}]
-        : mode === 'conflict' ? [{type:'CNAME',name:expectName,content:'wrong.example',proxied:false}]
+      const result = ['existing','cogentia-existing'].includes(mode) ? [{type:'CNAME',name:expectName,content:expectTarget+'.',proxied:false}]
+        : ['conflict','cogentia-conflict'].includes(mode) ? [{type:'CNAME',name:expectName,content:'wrong.example',proxied:false}]
         : []
       return Response.json({ success: true, result })
     }
     if (path === '/zones/fixed-fixture-zone/dns_records' && method === 'POST') {
-      assert.ok(['apply','orta-apply'].includes(mode), 'DNS mutation must occur only in apply mode')
+      assert.ok(['apply','orta-apply','cogentia-apply'].includes(mode), 'DNS mutation must occur only in apply mode')
       const body = JSON.parse(opts.body)
       assert.deepEqual(body, {type:'CNAME',name:expectName,content:expectTarget,proxied:false,ttl:1})
       return Response.json({ success: true, result: { ...body, id: 'fixture-record-id' } })
@@ -76,5 +77,17 @@ if (mode) {
   const ortaApply = run('orta-apply', ['--site=orta','--apply'])
   assert.equal(ortaApply.status, 0, ortaApply.stderr)
   assert.match(ortaApply.stdout, /CREATED: orta\.acorsica\.org/)
-  console.log('PASS: 8 Cloudflare DNS provisioner fixtures; no external API calls')
+  const cogentia = run('cogentia-dryrun', ['--site=cogentia'])
+  assert.equal(cogentia.status, 0, cogentia.stderr)
+  assert.match(cogentia.stdout, /DRY-RUN: would create DNS-only CNAME cogentia\.acorsica\.org/)
+  const cogentiaApply = run('cogentia-apply', ['--site=cogentia','--apply'])
+  assert.equal(cogentiaApply.status, 0, cogentiaApply.stderr)
+  assert.match(cogentiaApply.stdout, /CREATED: cogentia\.acorsica\.org/)
+  const cogentiaExisting = run('cogentia-existing', ['--site=cogentia','--apply'])
+  assert.equal(cogentiaExisting.status, 0, cogentiaExisting.stderr)
+  assert.match(cogentiaExisting.stdout, /UNCHANGED: existing DNS-only CNAME/)
+  const cogentiaConflict = run('cogentia-conflict', ['--site=cogentia','--apply'])
+  assert.equal(cogentiaConflict.status, 1)
+  assert.match(cogentiaConflict.stderr, /CONFLICT: DNS name already has other record/)
+  console.log('PASS: 12 Cloudflare DNS provisioner fixtures; no external API calls')
 }
