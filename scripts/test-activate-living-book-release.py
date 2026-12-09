@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+"""Exercise the shared activation kernel under a temporary unprivileged owner."""
+import importlib.util
+import json
+from pathlib import Path
+import tempfile
+
+spec=importlib.util.spec_from_file_location('activation',Path(__file__).parent/'ops/activate-living-book-release.py')
+m=importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+
+def reject(fn, expected):
+    try: fn()
+    except (ValueError,OSError) as exc: assert expected in str(exc), exc
+    else: raise AssertionError('Expected rejection: '+expected)
+
+with tempfile.TemporaryDirectory(prefix='lbf-activation-test-') as td:
+    root=Path(td); web=root/'www'; web.mkdir(); receipts=root/'receipts'; receipts.mkdir()
+    for book,slug in [('alpha','alpha'),('second-book','secondbook')]:
+        host=slug+'.example'; site=web/slug; releases=site/'releases'; releases.mkdir(parents=True)
+        old=releases/'legacy'; old.mkdir(); (old/'index.html').write_bytes(b'old'); current=site/'current'; current.symlink_to(old)
+        data={'index.html':b'new','ressources/index.html':b'index','book.pdf':b'pdf bytes'}
+        meta=m.metadata(data); tree=m.tree(meta); candidate=root/(book+'-resources-'+tree); (candidate/'site').mkdir(parents=True)
+        for name,raw in data.items():
+            target=candidate/'site'/name; target.parent.mkdir(parents=True,exist_ok=True); target.write_bytes(raw)
+        r={'schema':'living-book.resource-release/v1','book_id':book,'canonical_host':host,'status':'working-non-frozen','outcome':'RELEASE_PREPARED','release':candidate.name,'tree_sha256':tree,'base_tree_sha256':m.tree(m.inventory(old)),'files':meta}
+        raw=json.dumps(r).encode(); (candidate/'receipt.json').write_bytes(raw); sha=m.digest(raw)
+        def call(apply=False,old_name='legacy',digest=sha): return m.execute(web,book,slug,host,old_name,candidate,digest,apply)
+        assert call()['activation_needed']; assert current.resolve()==old
+        reject(lambda:call(digest='0'*64),'Receipt digest mismatch')
+        reject(lambda:call(old_name='other'),'Current changed')
+        p=candidate/'site'/'book.pdf'; p.write_bytes(b'wrong'); reject(call,'Candidate bytes differ'); p.write_bytes(data['book.pdf'])
+        p.unlink(); p.symlink_to(old/'index.html'); reject(call,'Nonregular'); p.unlink(); p.write_bytes(data['book.pdf'])
+        assert call(True)['status']=='ACTIVATED_VERIFIED'; assert current.resolve()==releases/candidate.name
+        assert call(True)['status']=='CURRENT_VERIFIED'; assert (old/'index.html').read_bytes()==b'old'
+        def fetch(url): return data[url.split(host+'/',1)[1]]
+        reject(lambda:m.verify_live(web,receipts,book,slug,host,candidate,sha,True,lambda url:b'bad'),'Public bytes differ')
+        assert not (receipts/candidate.name).exists()
+        assert m.verify_live(web,receipts,book,slug,host,candidate,sha,True,fetch)['status']=='LIVE_VERIFIED'
+        assert (receipts/candidate.name/'receipt.json').read_bytes()==raw
+        assert m.verify_live(web,receipts,book,slug,host,candidate,sha,True,fetch)['receipt_persisted']
+        (current.resolve()/'book.pdf').write_bytes(b'corrupt'); reject(call,'Existing release differs')
+    reject(lambda:m.execute(web,'capable','capable','capable.example','legacy',candidate,sha),'existing recurrent deployer')
+print('LIVING_BOOK_ACTIVATION_TEST_PASS')

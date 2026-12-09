@@ -308,3 +308,48 @@ During launch dogfooding (Cogentia #354/#356), the bounded Operium DNS provision
 ### 2026-12-09 — Orta working HTML/PDF/EPUB live verified
 
 The active pointer now identifies `orta-resources-f7b86dea140a530cf6d6e7eb1c05d3d5f317b4353c09875858d680405feefc2f`. This existing activation was observed at 04:26 UTC, not initiated by the verification session. All 15 HTTPS files match the detached preparation receipt byte for byte; the receipt SHA-256 is `199067a834a23adad5a2bede44bde6ab4b54aa64974ad8811894998f44b27647`. The receipt is retained at the existing node-local receipt directory under this release identity. The public link audit checked 12 URLs and 13 anchors without failures, including `book.pdf` and `book.epub` (HTTP 200). The shared consumer replay returned CURRENT_VERIFIED with CI run 48216415890. The three formats are working projections, not frozen editions. No new privileged activation, DNS or Caddy change was made during this verification. See [Cogentia #348](https://github.com/JeanHuguesRobert/cogentia/issues/348).
+
+### 2026-12-09 — Common exact-receipt activation kernel (#348)
+
+The previously ad-hoc owner activation has been extracted into
+`scripts/ops/activate-living-book-release.py`. The shared Barons-Mariani CI
+consumer now emits an `activation_request` carrying the book, host, origin
+slug, expected current, candidate path, receipt/tree digests and observed owner
+UID. This is data for the existing COP-governed executor, not a grant. No
+second privilege channel, sudo rule, timer, DNS or Caddy configuration is
+introduced.
+
+The kernel checks exact receipt bytes, complete candidate inventory, existing
+owner and current base. It copies only static data, under a per-site lock,
+into an immutable release and atomically switches the pointer. Replays verify
+existing content rather than reinstalling. The normal verification phase
+checks every HTTPS body and retains the detached receipt outside the document
+root (`--verify-live --persist-receipt`). The owner phase must execute as the
+existing directory owner through the authorized execution path; root-owned
+and www-data-owned sites are not interchangeable. The candidate must be
+readable by that owner. The production CLI fixes the web and receipt roots.
+
+Example owner precheck (values come from the request):
+
+```sh
+python3 -I scripts/ops/activate-living-book-release.py --check \
+  --book <book> --origin-slug <origin_slug> --host <canonical_host> \
+  --expected-current <expected_current> --candidate <candidate> \
+  --receipt-sha256 <receipt_sha256>
+```
+
+Run the same exact parameters with `--activate` only in the independently
+authorized existing owner context. Then use `--verify-live --persist-receipt`
+under the receipt-store owner (without `--expected-current`). Capable is
+explicitly excluded from this generic activation route until its recurrent
+owner is migrated under its existing lock. A new origin is likewise not
+created by this kernel. Current-verified results need no activation request.
+
+Reality tests: two temporary owner fixtures, atomic switch, replay, stale
+current, receipt/byte corruption, symlink rejection and public receipt
+verification. Actual Fracta2 Orta: PRECHECK_PASS, no activation needed,
+15 HTTPS files LIVE_VERIFIED. Museum candidate (25 files) from CI 48228883675:
+PRECHECK_PASS, activation needed; no public switch in this session. Capable:
+EXISTING_OWNER_REQUIRED. The remaining work is the existing COP super/owner
+admission and recurrent dispatcher (#285/#158), not a new independent root
+scheduler.
