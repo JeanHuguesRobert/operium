@@ -9,8 +9,6 @@ set -euo pipefail
 
 USER_ID="${1:-hosted-user}"
 DISPLAY_NUM="${2:-${HOSTED_BROWSER_DISPLAY:-1}}"
-VNC_PORT=$(( 8443 + DISPLAY_NUM ))
-CDP_PORT=$(( 9222 + DISPLAY_NUM ))
 HOME_DIR="/home/${USER_ID}"
 USER_DATA_DIR="${HOME_DIR}/.hosted-browser/chromium-profile"
 PASSWD_FILE="${HOME_DIR}/.kasmpasswd"
@@ -28,6 +26,9 @@ if ! [[ "${DISPLAY_NUM}" =~ ^([1-9]|[1-9][0-9])$ ]]; then
   echo "[hosted-browser] HOSTED_BROWSER_DISPLAY must be numeric" >&2
   exit 64
 fi
+VNC_PORT=$(( 8443 + DISPLAY_NUM ))
+CDP_PORT=$(( 9222 + DISPLAY_NUM ))
+
 if [[ "${SESSION_MODE}" != kiosk && "${SESSION_MODE}" != desktop ]]; then
   echo "[hosted-browser] HOSTED_SESSION must be kiosk or desktop" >&2
   exit 64
@@ -93,6 +94,10 @@ printf -v q_cooldown '%q' "${COOLDOWN}"
 printf -v q_max_streak '%q' "${HOSTED_BROWSER_MAX_CRASH_STREAK:-5}"
 printf -v q_supervisor_log '%q' "${HOME_DIR}/.hosted-browser/supervisor.log"
 printf -v q_extension '%q' "${HOSTED_BROWSER_LOAD_EXTENSION:-}"
+printf -v q_idle_seconds '%q' "${HOSTED_BROWSER_IDLE_SECONDS:-0}"
+printf -v q_idle_mode '%q' "${HOSTED_BROWSER_IDLE_MODE:-disabled}"
+printf -v q_vnc_port '%q' "${VNC_PORT}"
+printf -v q_rfb_port '%q' "${HOSTED_BROWSER_RFB_PORT:-$((5900 + DISPLAY_NUM))}"
 
 cat > "${HOME_DIR}/.hosted-browser/run-browser.sh" <<EOF
 #!/usr/bin/env bash
@@ -105,6 +110,10 @@ export HOSTED_CHROME_COOLDOWN_SECONDS=${q_cooldown}
 export HOSTED_BROWSER_MAX_CRASH_STREAK=${q_max_streak}
 export HOSTED_BROWSER_SUPERVISOR_LOG=${q_supervisor_log}
 export HOSTED_BROWSER_LOAD_EXTENSION=${q_extension}
+export HOSTED_BROWSER_IDLE_SECONDS=${q_idle_seconds}
+export HOSTED_BROWSER_IDLE_MODE=${q_idle_mode}
+export HOSTED_BROWSER_VNC_PORT=${q_vnc_port}
+export HOSTED_BROWSER_RFB_PORT=${q_rfb_port}
 exec "${HOME_DIR}/.hosted-browser/supervise-hosted-browser.sh"
 EOF
 chmod +x "${HOME_DIR}/.hosted-browser/run-browser.sh"

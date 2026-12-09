@@ -17,6 +17,7 @@ assert.match(source,/-interface 127\.0\.0\.1/);
 assert.match(source,/-PasswordFile/);
 assert.doesNotMatch(source,/-SecurityTypes[ \t]+None/);
 assert.match(source,/invalid workspace Unix key/);
+assert.ok(source.indexOf("HOSTED_BROWSER_DISPLAY must be numeric")<source.indexOf("8443 + DISPLAY_NUM"),"validate display before arithmetic");
 assert.match(source,/printf -v q_start_url '%q'/);
 
 const lines=source.split("\n");
@@ -25,7 +26,7 @@ const end=lines.findIndex((x,i)=>i>start&&x.includes("/run-browser.sh")&&x.inclu
 assert.ok(start>=0&&end>start);
 const setup=lines.slice(start,end).join("\n");
 const exports=lines.slice(end+2).filter(x=>x.startsWith("export HOSTED_"));
-assert.equal(exports.length,9);
+assert.equal(exports.length,13);
 const tmp=fs.mkdtempSync(path.join(os.tmpdir(),"operium-launcher-quote-"));
 try {
  const pwn=path.join(tmp,"would_execute");
@@ -38,7 +39,7 @@ try {
   USER_DATA_DIR:path.join(tmp,"profile"),START_URL:injected,CDP_PORT:"9223",
   CHROME_RESTART:"on-exit",COOLDOWN:"5",
   HOSTED_BROWSER_MAX_CRASH_STREAK:"4",
-  HOSTED_BROWSER_LOAD_EXTENSION:""
+  HOSTED_BROWSER_LOAD_EXTENSION:"",VNC_PORT:"8444",DISPLAY_NUM:"1"
  };
  const render=spawnSync("bash",["-c",snippet],{encoding:"utf8",env,timeout:3000});
  assert.equal(render.status,0,render.stderr);

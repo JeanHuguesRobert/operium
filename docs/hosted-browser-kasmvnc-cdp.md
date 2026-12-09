@@ -234,3 +234,43 @@ Correction trace (2026-09-10): the earlier 1 GB x86 micro-instance description
 was stale. The current baseline is ARM64 with two available CPUs and roughly
 12 GB RAM. Keep measurements dated and verify the live host before choosing
 architecture-specific packages or capacity limits.
+
+
+## Human-only voluntary dormancy (2026-12-09)
+
+Source implementation, not yet deployed. The installed launcher predates the
+2026-11-15 canonical reconciliation (0c960f7): retain the canonical input
+validation, shell quoting and authenticated VNC defaults rather than importing
+the older installed launcher. Validate the effective display before deriving
+ports. The existing supervisor can keep
+KasmVNC/Openbox alive while gracefully closing Brave through the existing CDP
+helper. A workspace opts in explicitly with:
+
+```ini
+HOSTED_BROWSER_IDLE_MODE=human-only
+HOSTED_BROWSER_IDLE_SECONDS=1800
+```
+
+The policy is disabled by default, and cannot be enabled by this path if an
+automation extension is configured. Only dedicate it to sessions without
+unattended work. Established TCP connections to the local KasmVNC, RFB or CDP
+ports conservatively count as activity; a failed probe resets the idle timer.
+The policy does not infer actual keyboard inactivity or inspect pages. It
+requires successful graceful close and normal child exit before waiting for
+wake; no TERM/KILL fallback is used. Two consecutive active samples (5 s
+interval) trigger wake, with saved-session restoration. Uncertain wake
+observations favor availability. Brief health probes may postpone sleep or,
+if sustained, wake the browser. The existing VNC health check stays unchanged.
+
+The synthetic supervisor regression verifies connection protection, probe
+failure protection, clean sleep, no immediate respawn, and connection-driven
+restart with the session-restore flag. It does not prove actual Brave profile
+restoration. Before enabling for existing workspaces, verify the live launch
+templates and perform a real disposable-profile sleep/wake test. Then stage
+one human-only workspace at a time with a clean initial shutdown, verify
+tab restoration and measure cgroup memory before and after. No deployment,
+configuration change or live session stop is claimed here.
+
+Full desktop dormancy is a separate later increment: the router would need
+to wake the VNC service before forwarding an authorized connection, and the
+health timer would need to distinguish intentional dormancy from failure.

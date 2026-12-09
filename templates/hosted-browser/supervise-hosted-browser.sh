@@ -18,6 +18,18 @@ MAX_CRASH_STREAK="${HOSTED_BROWSER_MAX_CRASH_STREAK:-5}"
 CLEAR_LOCKS="${HOSTED_BROWSER_CLEAR_LOCKS:-always}"
 PID_FILE="${HOSTED_BROWSER_SUPERVISOR_PID:-${HOME}/.hosted-browser/supervisor.pid}"
 
+# Opt-in only: dedicated human sessions, without an automation extension.
+# An established connection is a conservative activity signal, not proof
+# of keyboard activity. Unknown observations must not cause an idle close.
+IDLE_SECONDS="${HOSTED_BROWSER_IDLE_SECONDS:-0}"
+IDLE_MODE="${HOSTED_BROWSER_IDLE_MODE:-disabled}"
+IDLE_POLL="${HOSTED_BROWSER_IDLE_POLL_SECONDS:-5}"
+VNC_PORT="${HOSTED_BROWSER_VNC_PORT:-}"
+RFB_PORT="${HOSTED_BROWSER_RFB_PORT:-}"
+idle_enabled=0
+restore_session=0
+sleep_requested=0
+
 mkdir -p "$(dirname "$LOG_FILE")" "$PROFILE_DIR"
 
 if ! [[ "${COOLDOWN}" =~ ^[0-9]+$ ]] || ((COOLDOWN < 1)); then
@@ -94,6 +106,96 @@ mark_profile_clean() {
   fi
 }
 
+valid_port() {
+  [[ "$1" =~ ^[1-9][0-9]{0,4}$ ]] && (( $1 <= 65535 ))
+}
+
+if [[ "$IDLE_MODE" == human-only && "$IDLE_SECONDS" =~ ^[1-9][0-9]{0,5}$ &&
+      "$IDLE_POLL" =~ ^[1-9][0-9]?$ && "$RESTART" == on-exit &&
+      -z "${HOSTED_BROWSER_LOAD_EXTENSION:-}" && -f "$CLOSE_JS" ]] &&
+   valid_port "$VNC_PORT" && valid_port "$RFB_PORT" && valid_port "$CDP_PORT" &&
+   command -v ss >/dev/null && command -v flock >/dev/null && command -v node >/dev/null; then
+  idle_enabled=1
+  # The Openbox launch menu must not create another supervisor while dormant.
+  exec 9>"${PID_FILE}.lock"
+  flock -n 9 || exit 0
+  # Preserve an existing saved session also after a supervisor/service
+  # restart; a genuinely new profile still gets its configured start URL.
+  if [[ -d "$PROFILE_DIR/Default/Sessions" ]] &&
+     compgen -G "$PROFILE_DIR/Default/Sessions/Session_*" >/dev/null; then
+    restore_session=1
+  fi
+elif [[ "$IDLE_MODE" != disabled || "$IDLE_SECONDS" != 0 ]]; then
+  log_event "event=idle_disabled reason=unsupported_or_unverified_policy"
+fi
+
+activity_probe() {
+  local connected
+  connected="$(ss -Htn state established "( sport = :$VNC_PORT or sport = :$RFB_PORT or sport = :$CDP_PORT )" 2>/dev/null)" || return 2
+  [[ -n "$connected" ]]
+}
+
+run_with_idle() {
+  local browser_pid idle_since rc exit_code
+  sleep_requested=0
+  "$@" 9>&- &
+  browser_pid=$!
+  idle_since=$SECONDS
+  while kill -0 "$browser_pid" 2>/dev/null; do
+    if activity_probe; then
+      idle_since=$SECONDS
+    else
+      rc=$?
+      if ((rc != 1)); then
+        idle_since=$SECONDS
+      elif ((sleep_requested == 0 && SECONDS - idle_since >= IDLE_SECONDS)); then
+        # Recheck just before closing. Never fall back to killing a browser
+        # on the idle path. A new connection can cause an immediate wake.
+        if activity_probe; then
+          idle_since=$SECONDS
+        elif [[ $? == 1 ]]; then
+          log_event "event=idle_close_requested"
+          if node "$CLOSE_JS" "$CDP_PORT" 9>&- >>"$LOG_FILE" 2>&1; then
+            sleep_requested=1
+          else
+            log_event "event=idle_close_failed"
+          fi
+          idle_since=$SECONDS
+        else
+          idle_since=$SECONDS
+        fi
+      fi
+    fi
+    sleep "$IDLE_POLL"
+  done
+  wait "$browser_pid"
+  exit_code=$?
+  return "$exit_code"
+}
+
+wait_for_wake() {
+  local active_samples=0 rc
+  log_event "event=dormant"
+  while true; do
+    if activity_probe; then
+      active_samples=$((active_samples + 1))
+      # Avoid waking on a single short-lived HTTP health probe.
+      if ((active_samples >= 2)); then
+        log_event "event=wake reason=connection"
+        return
+      fi
+    else
+      rc=$?
+      active_samples=0
+      if ((rc != 1)); then
+        log_event "event=wake reason=activity_unknown"
+        return
+      fi
+    fi
+    sleep "$IDLE_POLL"
+  done
+}
+
 printf '%s\n' "$$" > "$PID_FILE"
 trap 'rm -f "$PID_FILE"' EXIT
 
@@ -137,7 +239,11 @@ while true; do
     )
     log_event "event=load_extension path=${HOSTED_BROWSER_LOAD_EXTENSION}"
   fi
-  "$BROWSER_BIN" \
+  launch_target=("$START_URL")
+  if ((restore_session)); then
+    launch_target=(--restore-last-session)
+  fi
+  browser_args=(
     --user-data-dir="${PROFILE_DIR}" \
     --no-first-run \
     --no-default-browser-check \
@@ -148,7 +254,13 @@ while true; do
     --window-size=1920,1080 \
     --window-position=0,0 \
     "${extra_args[@]}" \
-    "${START_URL}"
+    "${launch_target[@]}"
+  )
+  if ((idle_enabled)); then
+    run_with_idle "$BROWSER_BIN" "${browser_args[@]}"
+  else
+    "$BROWSER_BIN" "${browser_args[@]}"
+  fi
   code=$?
   end_ts="$(date +%s)"
   duration=$((end_ts - start_ts))
@@ -180,6 +292,12 @@ while true; do
   fi
 
   log_event "event=exit run=${run} code=${code} duration_s=${duration} crash=${crash} streak=${streak} next_sleep_s=${sleep_s}"
+
+  if ((idle_enabled && sleep_requested == 1 && code == 0)); then
+    wait_for_wake
+    restore_session=1
+    continue
+  fi
 
   if [[ "$RESTART" != on-exit ]]; then
     log_event "event=stop reason=restart_off code=${code}"

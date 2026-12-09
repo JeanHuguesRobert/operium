@@ -55,3 +55,78 @@ try {
 } finally {
  fs.rmSync(root,{recursive:true,force:true});
 }
+
+// Exercise voluntary sleep and wake without a real browser, network or profile.
+const {spawn}=await import("node:child_process");
+const {setTimeout: delay}=await import("node:timers/promises");
+const idleRoot=fs.mkdtempSync(path.join(os.tmpdir(),"operium-browser-idle-test-"));
+let child;
+try {
+ const home=path.join(idleRoot,"home");
+ const bin=path.join(idleRoot,"bin");
+ fs.mkdirSync(path.join(home,".hosted-browser"),{recursive:true});
+ fs.mkdirSync(bin);
+ const log=path.join(idleRoot,"supervisor.log");
+ const state=path.join(idleRoot,"activity");
+ const launches=path.join(idleRoot,"launches");
+ fs.writeFileSync(state,"active");
+ fs.writeFileSync(path.join(bin,"ss"),`#!/bin/sh
+case "$(cat "$IDLE_FIXTURE/activity")" in
+ active) echo connection ;;
+ idle) exit 0 ;;
+ *) exit 2 ;;
+esac
+`,{mode:0o700});
+ const browser=path.join(bin,"fake-brave");
+ fs.writeFileSync(browser,`#!/bin/sh
+printf '%s\\n' "$*" >> "$IDLE_FIXTURE/launches"
+if test -f "$IDLE_FIXTURE/closed"; then
+ while ! test -f "$IDLE_FIXTURE/finished"; do sleep 0.1; done
+else
+ while ! test -f "$IDLE_FIXTURE/closed"; do sleep 0.1; done
+fi
+exit 0
+`,{mode:0o700});
+ fs.writeFileSync(path.join(home,".hosted-browser","graceful-close-hosted-browser.js"),
+  'if(process.argv[2]!=="--mark-clean") require("node:fs").writeFileSync(process.env.IDLE_FIXTURE+"/closed","yes");\n');
+ const env={...process.env,PATH:bin+path.delimiter+process.env.PATH,HOME:home,
+  IDLE_FIXTURE:idleRoot,HOSTED_BROWSER_BINARY:browser,
+  HOSTED_BROWSER_PROFILE_DIR:path.join(home,"profile"),
+  HOSTED_BROWSER_SUPERVISOR_LOG:log,HOSTED_BROWSER_SUPERVISOR_PID:path.join(home,"supervisor.pid"),
+  HOSTED_BROWSER_CLEAR_LOCKS:"never",HOSTED_BROWSER_START_URL:"https://example.invalid/",
+  HOSTED_BROWSER_CDP_PORT:"9231",HOSTED_BROWSER_VNC_PORT:"8452",HOSTED_BROWSER_RFB_PORT:"5910",
+  HOSTED_BROWSER_LOAD_EXTENSION:"",HOSTED_CHROME_RESTART:"on-exit",
+  HOSTED_CHROME_COOLDOWN_SECONDS:"1",HOSTED_SUPERVISE_MAX_RUNS:"2",
+  HOSTED_BROWSER_IDLE_MODE:"human-only",HOSTED_BROWSER_IDLE_SECONDS:"2",HOSTED_BROWSER_IDLE_POLL_SECONDS:"1"};
+ const read=p=>fs.existsSync(p)?fs.readFileSync(p,"utf8"):"";
+ const until=async(predicate,label)=>{
+  for(let i=0;i<100;i++){if(predicate())return;await delay(100);}
+  assert.fail(label+"; log="+read(log));
+ };
+ child=spawn("bash",[script],{env,stdio:"ignore"});
+ const exited=new Promise((resolve,reject)=>{child.once("exit",resolve);child.once("error",reject);});
+ await until(()=>read(launches).includes("example.invalid"),"initial launch");
+ await delay(2600);
+ assert.equal(fs.existsSync(path.join(idleRoot,"closed")),false,"connected user must not be closed");
+ fs.writeFileSync(state,"unknown");
+ await delay(2600);
+ assert.equal(fs.existsSync(path.join(idleRoot,"closed")),false,"unknown activity must not cause closure");
+ fs.writeFileSync(state,"idle");
+ await until(()=>read(log).includes("event=dormant"),"graceful dormant transition");
+ assert.equal(read(launches).trim().split("\n").length,1,"dormant must not restart");
+ fs.writeFileSync(state,"active");
+ await until(()=>read(launches).includes("--restore-last-session"),"wake restores session");
+ assert.match(read(log),/event=wake reason=connection/);
+ fs.writeFileSync(path.join(idleRoot,"finished"),"yes");
+ assert.equal(await exited,0);
+ console.log("hosted-browser human-only graceful idle/wake regression: PASS");
+} finally {
+ if(child&&child.exitCode===null){
+  // Let the fixture browser exit before removing the sentinel directory.
+  fs.writeFileSync(path.join(idleRoot,"closed"),"yes");
+  fs.writeFileSync(path.join(idleRoot,"finished"),"yes");
+  child.kill();
+  await delay(350);
+ }
+ fs.rmSync(idleRoot,{recursive:true,force:true});
+}
