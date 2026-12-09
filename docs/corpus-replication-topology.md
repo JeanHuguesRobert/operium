@@ -2,7 +2,7 @@
 title: Corpus replication topology
 author: Jean Hugues Noël Robert
 date: '2026-07-17'
-last_modified_at: '2026-09-04'
+last_modified_at: '2026-12-10'
 document_role: source
 document_kind: operational-design
 visibility: public
@@ -31,16 +31,14 @@ status: working-paper
 
 # Corpus replication topology
 
-The local workstation (`i7-thinkpad-jhr`) remains the primary write and reconstruction
-environment. Across Fractanet, the full multi-repository workspace is replicated
-across cloud, edge, and mobile nodes with strict role separation.
+**Current operational role (Principal clarification, 2026-12-10): Fracta2 is the provisional principal node of Fractanet.** The original Fracta was destroyed, not merely disconnected. The workstation remains a write and reconstruction environment; its historical designation as primary does not override the current operational role. This role assignment does not change repository ownership, mandates, or replication authority. Across Fractanet, the multi-repository workspace is replicated across cloud, edge, and mobile nodes.
 
 ## Node topology and workspace locations
 
 | Node | Type | Path / Layout | Role & Services |
 |---|---|---|---|
 | **`i7-thinkpad-jhr`** | Workstation (Win 11) | `C:\tweesic\` | Primary write authority, local dev, full repo checkouts |
-| **`fracta2`** | Cloud VPS (OCI ARM A1 Flex, 2 OCPU, 12 GB RAM) | `/srv/cogentia/repos/` | Sole cloud replica, Guide, MCP, KasmVNC hosted browser, ONA node |
+| **`fracta2`** | Cloud VPS (OCI ARM A1 Flex, 2 OCPU, 12 GB RAM) | `/srv/cogentia/repos/` | Provisional principal operational node; sole cloud replica, Guide, MCP, KasmVNC hosted browser, ONA node |
 | **`poco-jhr`** | Mobile (Termux Android) | `~/srv/cogentia/repos/` | Personal digital twin execution node (Agent John), synced via `fractanet-sync-repos-from-fracta.sh` |
 | **`rpi3-view`** | Edge (RPi 3 Model B) | `/srv/cogentia/repos/` | Edge observation & portal node (18 GB free storage), ONA node, synced via `~/sync-repos.sh` |
 
