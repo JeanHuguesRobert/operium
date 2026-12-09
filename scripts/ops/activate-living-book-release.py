@@ -24,6 +24,8 @@ SLUG = re.compile(r'[a-z0-9][a-z0-9-]*\Z')
 HOST = re.compile(r'(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}\Z')
 SHA = re.compile(r'[a-f0-9]{64}\Z')
 RELEASE = re.compile(r'[a-z0-9][a-z0-9._-]*\Z')
+INITIAL_SCHEMA = 'living-book.initial-site-release/v1'
+ABSENT = '@absent'
 
 
 def digest(data): return hashlib.sha256(data).hexdigest()
@@ -106,7 +108,11 @@ def candidate(path, book, host, receipt_sha, *, composed=False):
         raw = read_file(fd, 'receipt.json')
         if digest(raw) != receipt_sha: raise ValueError('Receipt digest mismatch')
         r = json.loads(raw, object_pairs_hook=unique)
-        if (r.get('schema'), r.get('book_id'), r.get('canonical_host'), r.get('status'), r.get('outcome')) != ('living-book.resource-release/v1',book,host,'working-non-frozen','RELEASE_PREPARED'):
+        initial = r.get('schema') == INITIAL_SCHEMA
+        if ((r.get('schema') != 'living-book.resource-release/v1' and not initial)
+                or (initial and composed)
+                or (r.get('book_id'), r.get('canonical_host'), r.get('status'), r.get('outcome'))
+                != (book,host,'working-non-frozen','RELEASE_PREPARED')):
             raise ValueError('Receipt identity or state mismatch')
         wanted = r.get('tree_sha256',''); base = r.get('base_tree_sha256','')
         if not SHA.fullmatch(wanted) or not SHA.fullmatch(base):
@@ -119,6 +125,10 @@ def candidate(path, book, host, receipt_sha, *, composed=False):
             if not SHA.fullmatch(identity) or tree(payload) != identity or 'candidate-deploy.json' not in r['files']:
                 raise ValueError('Composed payload identity mismatch')
             expected = 'capable-work-' + identity
+        elif initial:
+            if base != tree({}) or not re.fullmatch(r'[a-f0-9]{40}', r.get('corpus_revision','')):
+                raise ValueError('Initial site requires an empty base and pinned source')
+            expected = book+'-site-'+wanted
         else:
             expected = book+'-resources-'+wanted
         if r.get('release') != expected or path.name != expected:
@@ -128,6 +138,8 @@ def candidate(path, book, host, receipt_sha, *, composed=False):
         finally: os.close(sitefd)
         if not files or metadata(files) != r['files'] or tree(r['files']) != wanted:
             raise ValueError('Candidate bytes differ from receipt')
+        if initial and 'index.html' not in files:
+            raise ValueError('Initial site requires homepage')
         if composed:
             public = json.loads(files['candidate-deploy.json'], object_pairs_hook=unique)
             if (public.get('schema') != 'capable.canonical-working-deploy.v2'
@@ -155,11 +167,18 @@ def site_directory(webroot, slug, owner_required):
 
 def check_current(site, releases, old, r):
     current = site/'current'; dest = releases/r['release']
+    if old == ABSENT and not current.is_symlink():
+        if current.exists() or dest.is_symlink() or any(p != dest for p in releases.iterdir()):
+            raise ValueError('Competing initial site')
+        if dest.exists() and inventory(dest) != r['files']:
+            raise ValueError('Existing release differs')
+        return True
     if not current.is_symlink(): raise ValueError('Missing current symlink')
     active = current.resolve(strict=True)
     if active.parent != releases or dest.is_symlink(): raise ValueError('Unexpected release path')
     if dest.exists() and inventory(dest) != r['files']: raise ValueError('Existing release differs')
     if active == dest: return False
+    if old == ABSENT: raise ValueError('Competing initial site')
     active_files = inventory(active)
     if active != releases/old or tree(active_files) != r['base_tree_sha256']:
         raise ValueError('Current changed since preparation')
@@ -172,7 +191,7 @@ def check_current(site, releases, old, r):
 
 
 def _execute(webroot, book, slug, host, old, path, receipt_sha, apply=False, *, composed=False):
-    if not SLUG.fullmatch(book) or not SLUG.fullmatch(slug) or not HOST.fullmatch(host) or not RELEASE.fullmatch(old) or old in ('.','..'):
+    if not SLUG.fullmatch(book) or not SLUG.fullmatch(slug) or not HOST.fullmatch(host) or (old != ABSENT and not RELEASE.fullmatch(old)) or old in ('.','..'):
         raise ValueError('Invalid deployment target')
     if composed:
         if (book, slug, host) != ('capable', 'capable', 'capable.acorsica.org'):
@@ -182,9 +201,27 @@ def _execute(webroot, book, slug, host, old, path, receipt_sha, apply=False, *, 
     elif book == 'capable' or slug == 'capable':
         raise ValueError('Capable is owned by its existing recurrent deployer; migrate that owner first')
     r, raw, files = candidate(path, book, host, receipt_sha, composed=composed)
-    site, releases = site_directory(webroot, slug, apply and not composed)
+    initial = r.get('schema') == INITIAL_SCHEMA
+    if initial != (old == ABSENT):
+        raise ValueError('Initial site requires explicit absent current')
     def result(status, needed):
         return {'book_id':book,'status':status,'release':r['release'],'tree_sha256':r['tree_sha256'],'receipt_sha256':receipt_sha,'activation_needed':needed,'files':len(files)}
+    if initial:
+        if webroot.is_symlink() or not webroot.is_dir() or webroot.stat().st_mode & 0o022:
+            raise ValueError('Unexpected web root')
+        if apply and webroot.stat().st_uid != os.geteuid():
+            raise ValueError('Initial activation requires web-root owner')
+        site = webroot/slug
+        releases = site/'releases'
+        if site.is_symlink() or releases.is_symlink():
+            raise ValueError('Unexpected initial site symlink')
+        if not site.exists():
+            if not apply: return result('PRECHECK_PASS',True)
+            site.mkdir(mode=0o755)
+            releases.mkdir(mode=0o755)
+        elif not releases.exists():
+            raise ValueError('Competing initial site')
+    site, releases = site_directory(webroot, slug, apply and not composed)
     if not apply: return result('PRECHECK_PASS', check_current(site,releases,old,r))
     lock_name = '.capable-working-deploy.lock' if composed else '.living-book-deploy.lock'
     lockfd = os.open(site/lock_name, os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW|os.O_NONBLOCK, 0o600)

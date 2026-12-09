@@ -72,3 +72,26 @@ with tempfile.TemporaryDirectory(prefix='lbf-activation-test-') as td:
         lambda url:data[url.split(host+'/',1)[1]])['status']=='LIVE_VERIFIED'
     assert (old/'book.pdf').read_bytes()==b'durable'
 print('LIVING_BOOK_ACTIVATION_TEST_PASS')
+
+with tempfile.TemporaryDirectory(prefix='lbf-initial-test-') as td:
+    root=Path(td); web=root/'www'; web.mkdir()
+    book=slug='new-book'; host='new-book.example'
+    data={'index.html':b'new','book.html':b'working'}
+    meta=m.metadata(data); tree=m.tree(meta); name=book+'-site-'+tree
+    c=root/name; (c/'site').mkdir(parents=True)
+    for n,b in data.items(): (c/'site'/n).write_bytes(b)
+    r={'schema':m.INITIAL_SCHEMA,'book_id':book,'canonical_host':host,
+       'status':'working-non-frozen','outcome':'RELEASE_PREPARED','release':name,
+       'corpus_revision':'a'*40,'base_tree_sha256':m.tree({}),'tree_sha256':tree,'files':meta}
+    raw=json.dumps(r).encode(); (c/'receipt.json').write_bytes(raw); sha=m.digest(raw)
+    def initial(apply=False,old=m.ABSENT):
+        return m.execute(web,book,slug,host,old,c,sha,apply)
+    reject(lambda:initial(old='legacy'),'explicit absent current')
+    assert initial()['status']=='PRECHECK_PASS' and not (web/slug).exists()
+    assert initial(True)['status']=='ACTIVATED_VERIFIED'
+    assert initial(True)['status']=='CURRENT_VERIFIED'
+    assert m.verify_live(web,root,book,slug,host,c,sha,False,lambda url:data[url.split(host+'/',1)[1]])['status']=='LIVE_VERIFIED'
+    site=web/slug; old=site/'releases'/'other';old.mkdir()
+    (site/'current').unlink(); (site/'current').symlink_to(old)
+    reject(initial,'Competing initial site')
+print('LIVING_BOOK_INITIAL_ACTIVATION_TEST_PASS')
