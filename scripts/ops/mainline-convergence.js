@@ -3,8 +3,9 @@ import {execFile,execFileSync} from 'node:child_process';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {pathToFileURL} from 'node:url';
-import {existsSync,readFileSync,realpathSync,mkdirSync,symlinkSync,writeFileSync,renameSync,mkdtempSync,rmSync} from 'node:fs';
+import {existsSync,readFileSync,realpathSync,mkdirSync,symlinkSync,writeFileSync,renameSync,mkdtempSync,rmSync,readdirSync,copyFileSync} from 'node:fs';
 import path from 'node:path';
+import {createHash} from 'node:crypto';
 const base='/srv/cogentia/releases/mcp-cogentia';
 const repos='/srv/cogentia/repos';
 const sha=/^[a-f0-9]{40}$/;
@@ -19,56 +20,168 @@ function remoteHead(repo,branch){
   const out=run('git',['-C',path.join(repos,repo),'ls-remote','--exit-code','origin',ref]);
   const [rev,actual]=out.split(/\s+/);if(!sha.test(rev)||actual!==ref)throw Error('invalid_remote_head');return rev;
 }
-function archive(repo,branch,revision,dest){
+// The app SHA already identifies a release in the installed owner broker.
+// The app's versioned lock binds its exact sibling dependency combination.
+// No in-place changes to an existing release or new privileged operation.
+const lockFile='mcp-release-dependencies.json';
+const runtimeDir='deploy/mcp-inseme-runtime';
+const reposSpec=Object.freeze({Inox:'master',inseme:'main',operium:'main'});
+const names=Object.keys(reposSpec);
+const digest=b=>createHash('sha256').update(b).digest('hex');
+export function parseMcpDependencyLock(raw){
+  const p=typeof raw==='string'?JSON.parse(raw):raw;
+  if(!p||p.schema!=='operium.mcp-release-dependencies/v1'||
+     Object.keys(p).length!==3||!p.revisions||Object.keys(p.revisions).length!==names.length||
+     names.some(n=>typeof p.revisions[n]!=='string'||!sha.test(p.revisions[n]))||
+     !/^[a-f0-9]{64}$/.test(p.inseme_runtime_lock_sha256||''))
+    throw Error('invalid_mcp_dependency_lock');
+  return p;
+}
+export function dependencyDifferences(lock,observed){
+  return names.filter(n=>lock.revisions[n]!==observed[n]);
+}
+function revision(dir){try{const r=readFileSync(path.join(dir,'REVISION'),'utf8').trim();return sha.test(r)?r:null;}catch{return null;}}
+function observedDependencies(dir){return Object.fromEntries(names.map(n=>[n,revision(path.join(dir,n))]));}
+function fetchPublished(repo,branch,revision){
   const root=path.join(repos,repo);
   run('git',['-C',root,'fetch','--no-tags','--no-write-fetch-head','origin','refs/heads/'+branch]);
-  if(remoteHead(repo,branch)!==revision)throw Error('mainline_advanced');
+  const head=remoteHead(repo,branch);
+  run('git',['-C',root,'merge-base','--is-ancestor',revision,head]);
+}
+function archive(repo,branch,revision,dest,{localApp=false}={}){
+  const root=path.join(repos,repo);
+  if(!localApp)fetchPublished(repo,branch,revision);
   run('git',['-C',root,'cat-file','-e',revision+'^{commit}']);
   mkdirSync(dest);
-  // No shell interpolation: git archive bytes go directly into tar.
-  const bytes=execFileSync('git',['-C',root,'archive',revision],{env:workerEnv(),timeout:30000,maxBuffer:128*1024*1024});
-  execFileSync('tar',['-x','-C',dest],{env:workerEnv(),input:bytes,timeout:30000});
+  // Compressed Git archive; no interpolation and no intermediate archive on disk.
+  const bytes=execFileSync('git',['-C',root,'archive','--format=tar.gz',revision],{env:workerEnv(),timeout:60000,maxBuffer:256*1024*1024});
+  execFileSync('tar',['-xz','-C',dest],{env:workerEnv(),input:bytes,timeout:60000});
   writeFileSync(path.join(dest,'REVISION'),revision+'\n');
 }
 function sameFiles(a,b,files){return files.every(f=>existsSync(path.join(a,f))&&existsSync(path.join(b,f))&&readFileSync(path.join(a,f)).equals(readFileSync(path.join(b,f))));}
-export function reconcileMcp(){
-  if(process.platform!=='linux')throw Error('unsupported_node');
+function readLock(app){return parseMcpDependencyLock(readFileSync(path.join(app,lockFile),'utf8'));}
+function verifyRuntimeLock(app,lock){
+  if(digest(readFileSync(path.join(app,runtimeDir,'package-lock.json')))!==lock.inseme_runtime_lock_sha256)
+    throw Error('inseme_runtime_lock_mismatch');
+  const p=JSON.parse(readFileSync(path.join(app,runtimeDir,'package.json'),'utf8'));
+  const npm=JSON.parse(readFileSync(path.join(app,runtimeDir,'package-lock.json'),'utf8'));
+  if(JSON.stringify(p.dependencies)!==JSON.stringify(npm.packages?.['']?.dependencies))
+    throw Error('inseme_runtime_package_mismatch');
+}
+function installInsemeRuntime(app,dest,previous,lock){
+  verifyRuntimeLock(app,lock);
+  const old=path.join(previous,'.runtime-deps'),runtime=path.join(dest,'.runtime-deps');
+  if(sameFiles(path.join(app,runtimeDir),old,['package.json','package-lock.json'])&&existsSync(path.join(old,'node_modules'))){
+    symlinkSync(realpathSync(old),runtime);
+  }else{
+    mkdirSync(runtime);
+    for(const f of ['package.json','package-lock.json'])copyFileSync(path.join(app,runtimeDir,f),path.join(runtime,f));
+    run('npm',['ci','--omit=dev','--ignore-scripts'],{cwd:runtime,timeout:180000});
+  }
+  // Resolve workspaces inside the NEW exact source tree, never the older
+  // Inseme package source through a borrowed node_modules directory.
+  const scope=path.join(dest,'node_modules','@inseme');
+  mkdirSync(scope,{recursive:true});
+  for(const entry of readdirSync(path.join(dest,'packages'),{withFileTypes:true})){
+    if(!entry.isDirectory())continue;
+    const pkg=path.join(dest,'packages',entry.name,'package.json');
+    if(!existsSync(pkg))continue;
+    const name=JSON.parse(readFileSync(pkg,'utf8')).name;
+    if(/^@inseme\/[a-z0-9-]+$/.test(name||''))symlinkSync('../../packages/'+entry.name,path.join(scope,name.slice(8)));
+  }
+  const modules=path.join(runtime,'node_modules');
+  for(const entry of readdirSync(modules,{withFileTypes:true})){
+    if(entry.name.startsWith('.')||entry.name==='@inseme')continue;
+    symlinkSync('../.runtime-deps/node_modules/'+entry.name,path.join(dest,'node_modules',entry.name));
+  }
+  symlinkSync('../../.runtime-deps/node_modules',path.join(dest,'apps/platform/node_modules'));
+}
+function verifyRelease(dir,desired,lock){
+  const app=path.join(dir,'cogentia');
+  if(revision(app)!==desired)throw Error('release_revision_mismatch');
+  if(JSON.stringify(readLock(app))!==JSON.stringify(lock))throw Error('release_lock_mismatch');
+  const mismatches=dependencyDifferences(lock,observedDependencies(dir));
+  if(mismatches.length)throw Error('release_dependency_mismatch:'+mismatches.join(','));
+  verifyRuntimeLock(app,lock);
+  if(digest(readFileSync(path.join(dir,'inseme','.runtime-deps','package-lock.json')))!==lock.inseme_runtime_lock_sha256)
+    throw Error('release_inseme_runtime_lock_mismatch');
+  const manifest=JSON.parse(readFileSync(path.join(dir,'convergence.json'),'utf8'));
+  if(manifest.desired!==desired||manifest.schema!=='operium.mcp-release/v2'||
+     JSON.stringify(manifest.revisions)!==JSON.stringify(lock.revisions)||
+     manifest.inseme_runtime_lock_sha256!==lock.inseme_runtime_lock_sha256)
+    throw Error('release_manifest_mismatch');
+}
+function activeApp(){
   const cwd=run('systemctl',['show','mcp-cogentia.service','-p','WorkingDirectory','--value']);
   const active=path.basename(path.dirname(cwd));
-  if(cwd!==path.join(base,active,'cogentia'))throw Error('unexpected_runtime');
-  const desired=remoteHead('cogentia','main');
-  const inox=remoteHead('Inox','master');
-  if(convergenceDecision(desired,active)==='current'){
-    const health=JSON.parse(run('curl',['-fsS','--max-time','5','http://127.0.0.1:8791/health']));
-    const marker=path.join(base,active,'Inox','REVISION');
-    if(!existsSync(marker)||readFileSync(marker,'utf8').trim()!==inox)return {ok:false,error:'dependency_only_revision_requires_composite_identity',desired,active,inox};
-    return {ok:health.ok===true,desired,active,state:'current',health:health.ok===true};
+  if(!sha.test(active)||cwd!==path.join(base,active,'cogentia')||revision(cwd)!==active)throw Error('unexpected_runtime');
+  return {cwd,active};
+}
+export function prepareMcpRelease(desired,{localApp=false}={}){
+  if(!sha.test(desired))throw Error('invalid_revision');
+  const {cwd,active}=activeApp();
+  // Local preparation is explicitly non-deploying. This allows staging
+  // before publishing a new lock commit, without racing the old worker.
+  if(!localApp){
+    if(remoteHead('cogentia','main')!==desired)throw Error('mainline_advanced');
+    fetchPublished('cogentia','main',desired);
   }
-  const dest=path.join(base,desired), app=path.join(dest,'cogentia');
+  const raw=run('git',['-C',path.join(repos,'cogentia'),'show',desired+':'+lockFile]);
+  const lock=parseMcpDependencyLock(raw);
+  const dest=path.join(base,desired),app=path.join(dest,'cogentia');
   if(!existsSync(dest)){
     const staging=mkdtempSync(path.join(base,'.convergence-'));
-    try {
-    archive('cogentia','main',desired,path.join(staging,'cogentia'));
-    archive('Inox','master',inox,path.join(staging,'Inox'));
-    for(const name of ['inseme','operium'])symlinkSync(realpathSync(path.join(base,active,name)),path.join(staging,name));
-    const next=path.join(staging,'cogentia');
-    if(sameFiles(cwd,next,['package.json','pnpm-lock.yaml','pnpm-workspace.yaml']))symlinkSync(realpathSync(path.join(cwd,'node_modules')),path.join(next,'node_modules'));
-    else run('pnpm',['--filter','cogentia','install','--frozen-lockfile'],{cwd:next,timeout:180000});
-    run(process.execPath,['--check','scripts/cogentia-mcp-http.js'],{cwd:next});
-    run(process.execPath,['--input-type=module','-e',"await import('./scripts/lib/host-capability-router.js'); await import('./scripts/lib/cogentia-mcp-standing-mission-runtime.js')"],{cwd:next});
-    writeFileSync(path.join(staging,'convergence.json'),JSON.stringify({desired,inox,inseme:realpathSync(path.join(staging,'inseme')),operium:realpathSync(path.join(staging,'operium'))})+'\n');
-    renameSync(staging,dest);
-    } catch (error) {rmSync(staging,{recursive:true,force:true});throw error;}
+    try{
+      archive('cogentia','main',desired,path.join(staging,'cogentia'),{localApp});
+      const next=path.join(staging,'cogentia');
+      verifyRuntimeLock(next,lock);
+      for(const name of names){
+        const previous=path.join(base,active,name),target=path.join(staging,name);
+        // Even when the source SHA matches, an Inseme runtime-lock change
+        // requires a new sibling tree; do not retarget a prior release.
+        const sameRuntime=name!=='inseme'||sameFiles(path.join(next,runtimeDir),
+          path.join(previous,'.runtime-deps'),['package.json','package-lock.json']);
+        if(revision(previous)===lock.revisions[name]&&sameRuntime){
+          symlinkSync(realpathSync(previous),target);
+        }else{
+          archive(name,reposSpec[name],lock.revisions[name],target);
+          if(name==='inseme')installInsemeRuntime(next,target,previous,lock);
+          if(name==='operium'){
+            if(sameFiles(previous,target,['package-lock.json'])&&existsSync(path.join(previous,'node_modules')))
+              symlinkSync(realpathSync(path.join(previous,'node_modules')),path.join(target,'node_modules'));
+            else run('npm',['ci','--omit=dev'],{cwd:target,timeout:180000});
+          }
+        }
+      }
+      if(sameFiles(cwd,next,['package.json','pnpm-lock.yaml','pnpm-workspace.yaml']))
+        symlinkSync(realpathSync(path.join(cwd,'node_modules')),path.join(next,'node_modules'));
+      else run('pnpm',['--filter','cogentia','install','--frozen-lockfile'],{cwd:next,timeout:180000});
+      run(process.execPath,['scripts/ops/check-mcp-release.js'],{cwd:next,timeout:120000});
+      writeFileSync(path.join(staging,'convergence.json'),JSON.stringify({
+        schema:'operium.mcp-release/v2',desired,revisions:lock.revisions,
+        inseme_runtime_lock_sha256:lock.inseme_runtime_lock_sha256})+'\n');
+      verifyRelease(staging,desired,lock);
+      renameSync(staging,dest);
+    }catch(error){rmSync(staging,{recursive:true,force:true});throw error;}
   }
-  if(readFileSync(path.join(app,'REVISION'),'utf8').trim()!==desired)throw Error('release_revision_mismatch');
-  if(!existsSync(path.join(dest,'convergence.json')))throw Error('existing_release_requires_reconciliation');
-  const manifest=JSON.parse(readFileSync(path.join(dest,'convergence.json'),'utf8'));
-  if(manifest.desired!==desired||manifest.inox!==inox)throw Error('release_dependency_mismatch');
-  if(remoteHead('cogentia','main')!==desired||remoteHead('Inox','master')!==inox)throw Error('mainline_advanced');
+  verifyRelease(dest,desired,lock);
+  return {ok:true,desired,active,app,revisions:lock.revisions,state:'prepared'};
+}
+export function reconcileMcp(){
+  if(process.platform!=='linux')throw Error('unsupported_node');
+  const {active}=activeApp(),desired=remoteHead('cogentia','main');
+  const prepared=prepareMcpRelease(desired);
+  if(convergenceDecision(desired,active)==='current'){
+    const health=JSON.parse(run('curl',['-fsS','--max-time','5','http://127.0.0.1:8791/health']));
+    return {ok:health.ok===true,desired,active,state:'current',health:health.ok===true,revisions:prepared.revisions};
+  }
+  if(remoteHead('cogentia','main')!==desired)throw Error('mainline_advanced');
   let receipt;
-  try{receipt=JSON.parse(run(process.execPath,['scripts/super/service-deploy-client.mjs','mcp-cogentia.service',desired,'ona-mcp-'+desired],{cwd:app,timeout:150000}));}
+  try{receipt=JSON.parse(run(process.execPath,['scripts/super/service-deploy-client.mjs','mcp-cogentia.service',desired,'ona-mcp-'+desired],{cwd:prepared.app,timeout:150000}));}
   catch(e){try{receipt=JSON.parse(String(e.stdout||''));}catch{throw Error('deployment_outcome_unknown: ona-mcp-'+desired);}}
-  return {ok:receipt.ok===true,desired,active,state:receipt.state,error:receipt.error||null,receipt:receipt.request_id||'ona-mcp-'+desired};
+  const actual=activeApp();
+  return {ok:receipt.ok===true&&actual.active===desired,desired,active:actual.active,state:receipt.state,
+    revisions:prepared.revisions,error:receipt.error||null,receipt:receipt.request_id||'ona-mcp-'+desired};
 }
 function workerResult(){
   try{const detail=reconcileMcp();return {ok:detail.ok,exitCode:detail.ok?0:1,error:detail.ok?null:detail.error||'convergence_failed',detail};}

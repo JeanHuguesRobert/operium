@@ -69,8 +69,21 @@ or installs the changed lock, checks imports, and invokes the existing owner-
 delegated broker. It does not create authority, modify a development checkout,
 or roll back. The job result is recorded by the existing ONA event log; the broker
 retains its ticket-bound effect receipt. A failed operation is not success.
-Current pilot retains the running MCP's Inseme and Operium dependency pins.
-A dependency-only revision needs a composite release identity in the deployment
-contract; it must not silently mutate an already active release. These limitations
-remain FBF work before declaring all-service convergence complete. GitHub push
-wake is a subsequent enhancement; the existing periodic scheduler is the fallback.
+The MCP release now uses the application-owned, versioned
+`mcp-release-dependencies.json` in Cogentia to bind exact Inox, Inseme and
+Operium commits, plus the digest of its narrow Inseme npm runtime lock.
+This retains the installed broker's application-SHA identity: a dependency
+change is expressed as a new Cogentia lock commit, not an in-place change
+of a live release. A missing lock or mismatched existing release is a
+visible error. Unchanged exact sibling trees may be reused; changed trees
+are archived from published branch ancestry. Inseme workspace links are
+rebuilt inside the new tree, rather than borrowing old source packages.
+The pinned runtime npm lock is reused only when identical, otherwise
+installed from the versioned lock. The application's own release check
+qualifies imports and focused tests before a release is admitted.
+The worker can prepare a local application commit without deploying it,
+then invoke the existing broker only after the commit is published and
+still main. A manifest records the exact combination. Dependency-only
+updates require updating the application lock; this does not automatically
+advance an explicitly pinned dependency when its upstream main changes.
+No root broker changes or new permissions are involved.

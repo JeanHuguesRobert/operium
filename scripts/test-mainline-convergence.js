@@ -30,3 +30,15 @@ test('catalogue file survives normalization into scheduled job',()=>{
   assert.ok(resolveNodeJobs({catalogue,hostname:'fracta2',env:{}}).some(j=>j.job_id==='convergence:mcp-cogentia'));
  } finally {rmSync(d,{recursive:true,force:true});}
 });
+
+import {parseMcpDependencyLock,dependencyDifferences} from './ops/mainline-convergence.js';
+test('exact app-owned sibling lock identifies all dependency changes',()=>{
+ const lock={schema:'operium.mcp-release-dependencies/v1',revisions:{Inox:a,inseme:b,operium:a},inseme_runtime_lock_sha256:'c'.repeat(64)};
+ assert.deepEqual(parseMcpDependencyLock(JSON.stringify(lock)),lock);
+ assert.deepEqual(dependencyDifferences(lock,lock.revisions),[]);
+ for(const n of Object.keys(lock.revisions))
+  assert.deepEqual(dependencyDifferences(lock,{...lock.revisions,[n]:null}),[n]);
+ for(const x of [{...lock,revisions:{Inox:a,inseme:b}},{...lock,revisions:{...lock.revisions,inseme:'main'}},
+  {...lock,revisions:{...lock.revisions,other:a}},{...lock,inseme_runtime_lock_sha256:'x'},{...lock,extra:true}])
+  assert.throws(()=>parseMcpDependencyLock(x),/invalid_mcp_dependency_lock/);
+});
