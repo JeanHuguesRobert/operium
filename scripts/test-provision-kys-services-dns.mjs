@@ -15,7 +15,7 @@ const mode = process.env.MOCK_CLOUDFLARE_MODE
 
 if (mode) {
   process.env.CLOUDFLARE_API_TOKEN = 'fixture-only-never-a-real-token'
-  const site = mode === 'services' ? 'services' : mode.startsWith('orta-') ? 'orta' : mode.startsWith('cogentia-') ? 'cogentia' : 'museum'
+  const site = mode === 'services' ? 'services' : mode.startsWith('orta-') ? 'orta' : mode.startsWith('cogentia-') ? 'cogentia' : mode.startsWith('corti-') ? 'corti' : 'museum'
   const expectZone = site === 'museum' ? 'baronsmariani.org' : 'acorsica.org'
   const expectName = `${site}.${expectZone}`
   const expectTarget = 'fracta.fractavolta.com'
@@ -33,13 +33,13 @@ if (mode) {
     }
     if (path === '/zones/fixed-fixture-zone/dns_records' && method === 'GET') {
       assert.equal(u.searchParams.get('name'), expectName)
-      const result = ['existing','cogentia-existing'].includes(mode) ? [{type:'CNAME',name:expectName,content:expectTarget+'.',proxied:false}]
-        : ['conflict','cogentia-conflict'].includes(mode) ? [{type:'CNAME',name:expectName,content:'wrong.example',proxied:false}]
+      const result = ['existing','cogentia-existing','corti-existing'].includes(mode) ? [{type:'CNAME',name:expectName,content:expectTarget+'.',proxied:false}]
+        : ['conflict','cogentia-conflict','corti-conflict'].includes(mode) ? [{type:'CNAME',name:expectName,content:'wrong.example',proxied:false}]
         : []
       return Response.json({ success: true, result })
     }
     if (path === '/zones/fixed-fixture-zone/dns_records' && method === 'POST') {
-      assert.ok(['apply','orta-apply','cogentia-apply'].includes(mode), 'DNS mutation must occur only in apply mode')
+      assert.ok(['apply','orta-apply','cogentia-apply','corti-apply'].includes(mode), 'DNS mutation must occur only in apply mode')
       const body = JSON.parse(opts.body)
       assert.deepEqual(body, {type:'CNAME',name:expectName,content:expectTarget,proxied:false,ttl:1})
       return Response.json({ success: true, result: { ...body, id: 'fixture-record-id' } })
@@ -89,5 +89,15 @@ if (mode) {
   const cogentiaConflict = run('cogentia-conflict', ['--site=cogentia','--apply'])
   assert.equal(cogentiaConflict.status, 1)
   assert.match(cogentiaConflict.stderr, /CONFLICT: DNS name already has other record/)
-  console.log('PASS: 12 Cloudflare DNS provisioner fixtures; no external API calls')
+  for (const [mode, args, expected, message] of [
+    ['corti-dryrun', ['--site=corti'], 0, /DRY-RUN: would create DNS-only CNAME corti\.acorsica\.org/],
+    ['corti-apply', ['--site=corti','--apply'], 0, /CREATED: corti\.acorsica\.org/],
+    ['corti-existing', ['--site=corti','--apply'], 0, /UNCHANGED: existing DNS-only CNAME/],
+    ['corti-conflict', ['--site=corti','--apply'], 1, /CONFLICT: DNS name already has other record/],
+  ]) {
+    const result = run(mode, args)
+    assert.equal(result.status, expected, result.stderr)
+    assert.match(result.stdout + result.stderr, message)
+  }
+  console.log('PASS: 16 Cloudflare DNS provisioner fixtures; no external API calls')
 }
