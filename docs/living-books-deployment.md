@@ -385,3 +385,25 @@ regression-check neighboring hosts. At observation origin/current and both
 Corti vhosts remain absent; **DNS_VERIFIED / BOOTSTRAP_PREPARED**, not live.
 Integrated conversational Guide not yet admitted; external assistant path
 prepared and working book publication does not expose a false Guide link.
+
+### 2026-12-10 — Corti LIVE_VERIFIED
+
+The Principal executed the prepared owner activation at 10:39 UTC. The
+immutable release is active at `/srv/www/corti/current`, both exact Corti
+Caddy fragments are installed, Caddy validation succeeded and the service
+is active. Independent verification invocation
+`a2b16bc8-e6b3-4dc1-a630-c269793b8b99` reports LIVE_VERIFIED, 25/25 HTTPS
+files byte-identical to the preparation receipt, persisted by the ordinary
+receipt-store owner at
+`/var/lib/cogentia/state/living-book-resource-receipts/corti-site-757c770e1adcf646bdfe2172c58d9fdbbb66107e5e947cbea2b88a7a89d029e6/receipt.json`.
+Receipt SHA256 `0b7d9ad8a178bd4639339d35a4544d6078a851952de5338d0c5cc7d63264c331`.
+Independent follow-up `7361a720-03d8-4908-ab06-09fa0ec902d1` confirmed root
+and key routes HTTP 200, TLS 1.3 and certificate SAN corti.acorsica.org,
+valid 2026-12-10 09:40:50 UTC through 2027-03-10 09:40:49 UTC.
+An initial curl DNS lookup failed transiently before the successful checks;
+authoritative and public DNS answers concordant. Generic public link audit:
+20 URLs, 14 crawled pages, 17/17 anchors, zero observed failures or remaining
+pages. Peers Orta, Capable, PrivAI, Institut and Museum return 200;
+Cogentia remains 503 and protected Browser 401. No new privileged action by
+agent; owner activation and agent verification are distinct. Working edition
+not frozen. Integrated Guide remains pending; external-assistant page live.
