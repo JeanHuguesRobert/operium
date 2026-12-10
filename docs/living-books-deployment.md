@@ -353,3 +353,35 @@ PRECHECK_PASS, activation needed; no public switch in this session. Capable:
 EXISTING_OWNER_REQUIRED. The remaining work is the existing COP super/owner
 admission and recurrent dispatcher (#285/#158), not a new independent root
 scheduler.
+
+### 2026-12-10 — Corti: DNS_VERIFIED, first release prepared
+
+Canonical host `corti.acorsica.org`, origin `fracta2:/srv/www/corti/current`.
+The allowlisted DNS provisioner at Operium 12ffd625 added exactly one
+DNS-only CNAME to `fracta.fractavolta.com`, automatic TTL. Provider receipt
+CREATED, COP trace `hct_ccc08155-f053-49ec-a064-d55f84f58583`, verified
+standing JHN v10 mission and settled budget. Both authoritative nameservers
+and public resolvers 1.1.1.1 and 8.8.8.8 return the expected CNAME.
+
+Barons-Mariani [#165](https://github.com/JeanHuguesRobert/barons-Mariani/issues/165):
+canonical resource CI run 48525926486 (f98059c6, Factory 6855c272) consumed;
+generic initial-site activation handoff corrected in Barons 77290f1e.
+Candidate `/tmp/lbf-corti-publication.r99LNTeN/corti-site-757c770e1adcf646bdfe2172c58d9fdbbb66107e5e947cbea2b88a7a89d029e6`,
+receipt SHA256 `0b7d9ad8a178bd4639339d35a4544d6078a851952de5338d0c5cc7d63264c331`.
+25 files, 13 HTML pages, 138 local link/anchor checks, no errors.
+Generic activation kernel PRECHECK_PASS with expected-current @absent.
+Two ordinary HTTP/HTTPS Caddy fragments prepared; full configuration adapt
+passes. No privileged execution: protected super broker requires an
+independently trusted exact effect grant. No attempt to bypass owner.
+
+Owner handoff: `/tmp/lbf-corti-publication.r99LNTeN/owner-activate.sh`,
+SHA256 `5d4c8f5eb14204c5342e5cdff6d645b1644b964134f0f2b469beb667dc61fbcf`.
+Uses the existing generic activation kernel, verifies exact input hashes,
+refuses conflicting host configuration, installs only Corti's two fragments,
+validates and reloads Caddy. This staging script is not a new deployment
+service or authorization issuer. After owner apply, verify all 25 public HTTPS
+bytes and persist receipt using the ordinary generic verification phase;
+regression-check neighboring hosts. At observation origin/current and both
+Corti vhosts remain absent; **DNS_VERIFIED / BOOTSTRAP_PREPARED**, not live.
+Integrated conversational Guide not yet admitted; external assistant path
+prepared and working book publication does not expose a false Guide link.
