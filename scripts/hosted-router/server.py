@@ -10,12 +10,61 @@ import select
 import socket
 import ssl
 import sys
+import time
 from urllib.parse import urlsplit
 from core import authorize, load_registry
 
 HOP = {'connection','keep-alive','proxy-connection','te','trailer','transfer-encoding','upgrade'}
 DENY = {'proxy-authorization','proxy-authenticate','x-forwarded-user','x-authenticated-user','x-remote-user','x-workspace-id'}
 REGISTRY = os.environ.get('HOSTED_ROUTER_REGISTRY', '/etc/operium/hosted-browser/router.json')
+
+def relay_websocket(client, upstream, *, io_timeout=30, poll_seconds=120):
+    """Bound blocked I/O, not idle sessions. No payload inspection or logging."""
+    started = time.monotonic()
+    transferred = [0, 0]
+    reason = 'peer_closed'
+    for pipe in (client, upstream):
+        pipe.settimeout(io_timeout)
+        pipe.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+    try:
+        while True:
+            # SSL may already have decrypted bytes even if select() sees no fd data.
+            pending = getattr(upstream, 'pending', lambda: 0)()
+            readable, _, _ = select.select([client, upstream], [], [],
+                                           0 if pending else poll_seconds)
+            if pending and upstream not in readable:
+                readable.append(upstream)
+            for source in readable:
+                direction = 0 if source is client else 1
+                target = upstream if direction == 0 else client
+                try:
+                    data = source.recv(65536)
+                except TimeoutError:
+                    reason = 'read_timeout'
+                    return
+                if not data:
+                    return
+                try:
+                    target.sendall(data)
+                except TimeoutError:
+                    reason = 'write_timeout'
+                    return
+                transferred[direction] += len(data)
+    except (OSError, ssl.SSLError):
+        reason = 'transport_error'
+    finally:
+        sys.stderr.write(
+            f'hosted-router ws_end reason={reason} '
+            f'duration_s={time.monotonic()-started:.1f} '
+            f'client_to_backend_bytes={transferred[0]} '
+            f'backend_to_client_bytes={transferred[1]}\n')
+        # A dead downstream must not leave the upstream session attached.
+        for pipe in (client, upstream):
+            try:
+                pipe.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
@@ -131,18 +180,10 @@ class Handler(BaseHTTPRequestHandler):
             if status != 101:
                 # Never leak upstream response or login challenge to a different realm.
                 return self.reply(502)
-            self.connection.sendall(head)
             self.close_connection=True
-            tls.settimeout(None)
-            self.connection.settimeout(None)
-            pipes=[self.connection,tls]
-            while True:
-                readable,_,_=select.select(pipes,[],[],120)
-                if not readable: break
-                for source in readable:
-                    data=source.recv(65536)
-                    if not data: return
-                    (tls if source is self.connection else self.connection).sendall(data)
+            self.connection.settimeout(30)
+            self.connection.sendall(head)
+            relay_websocket(self.connection, tls)
         except (OSError, ssl.SSLError, ValueError):
             if not self.close_connection:
                 self.reply(502)

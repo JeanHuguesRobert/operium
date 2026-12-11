@@ -285,3 +285,43 @@ is claimed here.
 Full desktop dormancy is a separate later increment: the router would need
 to wake the VNC service before forwarding an authorized connection, and the
 health timer would need to distinguish intentional dormancy from failure.
+
+### Transient connection failures and coordinated package maintenance (2026-12-11)
+
+See [#25](https://github.com/JeanHuguesRobert/operium/issues/25).
+A healthy listener is not proof of interactive graphical availability.
+A connection can survive in TCP ESTABLISHED state while its receiver no longer
+drains data. The hosted router bounds each blocked relay I/O operation to
+30 seconds; ordinary idle polling no longer closes a silent connection after
+120 seconds. Buffered decrypted TLS data is considered before waiting for
+socket readability. Relay termination logs only reason, duration and aggregate
+byte counts; it does not log identity, addresses, credentials or payload.
+This is a forward repair of the relay, not a guarantee of internet availability.
+Test with `python3 -B scripts/test-hosted-router-relay.py` and the existing
+registry and TLS integration fixtures. The live router needs a targeted owner
+restart to load the new code; this disconnects existing web clients but does
+not restart their workspace desktops or Brave processes. Coordinate that
+brief interruption and verify public login and graphical interaction afterward.
+
+The installed KasmVNC client defaults to reconnect disabled, 5000 ms delay,
+and an idle disconnect setting of 20 minutes. Automatic Reconnect is exposed
+in its settings. On a constrained connection prefer a smaller remote screen
+and lower image/video quality before changing shared server defaults.
+
+APT unattended upgrades on 2026-12-11 restarted the workspace units twice
+following libxi6 and libcups2t64 updates. The narrow candidate
+`templates/hosted-browser/needrestart-defer.conf` excludes only workspace
+and native RFB projection units from immediate restart selection, without
+suppressing detection or disabling upgrades. It is not installed merely by
+publishing this source. Before owner activation, bind deferred restart
+obligations to the existing ONA/FractaCalendar maintenance path, with an
+explicit owner, report after the package batch, review within 24 hours and
+a bounded resolution/escalation deadline. A root-authorized read-only
+`needrestart -b -r l` scan reports pending processes/services; preserve that
+evidence and recheck after maintenance. Do not rely on an indefinite
+exception. Use existing graceful browser-close and recovery contracts,
+check actual interactive and automation activity, then restart only the
+necessary units in a coordinated window. Unknown activity or expired
+deferral requires owner review, not an automatic disruptive restart.
+The present increment prepares the selection policy; automated maintenance
+admission and owner installation remain separate work.
