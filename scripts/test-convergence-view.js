@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {projectConvergence,projectPeerConvergence,latestReceipt,readNodeConvergence} from '../lib/node-agent/convergence-view.js';
+import {projectConvergence,projectPeerConvergence,latestReceipt,latestSystemdObservation,correlateWindowsReceipt,readNodeConvergence} from '../lib/node-agent/convergence-view.js';
 const now=Date.parse('2026-12-11T10:40:00Z');
 const detail={state:'current',converged:true,observed_at:new Date(now-3000).toISOString(),desired_version:'1.0.22',installed_version:'1.0.22',loaded_version:'1.0.22',desired_revision:'a'.repeat(40),installed_revision:'a'.repeat(40),secret:'do-not-project'};
 const project=d=>projectConvergence(d,{component:'navigation-extension',source:'test',now});
@@ -31,4 +31,29 @@ test('fleet rechecks freshness and never forwards arbitrary peer fields',()=>{
  assert.equal(projectPeerConvergence(view,now).items[0].converged,true);
  assert.equal(projectPeerConvergence(view,now+700000).items[0].converged,null);
  assert.equal(Object.hasOwn(projectPeerConvergence(view,now).items[0],'secret'),false);
+});
+
+test('new invocation cannot inherit a prior success, even without a receipt',()=>{
+ const unit='navigation-extension-convergence-jhn.service';
+ const start='7d4958e842da4a758f6c1cdc7b36dcc5',finish='39f53479d3a045ac8e11786248231fbf';
+ const rows=[];
+ const add=(x,ms)=>rows.push(JSON.stringify({...x,__REALTIME_TIMESTAMP:String(ms*1000)}));
+ add({UNIT:unit,MESSAGE_ID:start,INVOCATION_ID:'old'},now-5000);
+ add({_SYSTEMD_INVOCATION_ID:'old',MESSAGE:JSON.stringify({event:'operium.convergence.observed.v1',detail})},now-3000);
+ add({UNIT:unit,MESSAGE_ID:finish,INVOCATION_ID:'old',JOB_RESULT:'done'},now-2000);
+ assert.equal(latestSystemdObservation(rows.join('\n')).state,'current');
+ add({UNIT:unit,MESSAGE_ID:start,INVOCATION_ID:'new'},now-1000);
+ assert.equal(latestSystemdObservation(rows.join('\n')).state,'run_in_progress');
+ add({UNIT:unit,INVOCATION_ID:'new',JOB_RESULT:'failed'},now);
+ assert.equal(latestSystemdObservation(rows.join('\n')).state,'failed');
+ add({UNIT:unit,MESSAGE_ID:start,INVOCATION_ID:'third'},now+1000);
+ add({UNIT:unit,MESSAGE_ID:finish,INVOCATION_ID:'third',JOB_RESULT:'done'},now+2000);
+ assert.equal(latestSystemdObservation(rows.join('\n')).state,'receipt_missing');
+});
+test('Windows scheduler failure and missing receipt supersede previous success',()=>{
+ const last_run_at=new Date(now-4000).toISOString();
+ assert.equal(correlateWindowsReceipt(detail,{last_run_at,result:0,running:false}),detail);
+ assert.equal(correlateWindowsReceipt(detail,{last_run_at,result:1,running:false}).state,'failed');
+ assert.equal(correlateWindowsReceipt(detail,{last_run_at,result:0,running:true}).state,'run_in_progress');
+ assert.equal(correlateWindowsReceipt(detail,{last_run_at:new Date(now).toISOString(),result:0}).state,'receipt_missing');
 });

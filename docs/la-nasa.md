@@ -245,3 +245,11 @@ A successful scheduled job or reload request is not convergence. This
 view reports the last dated observation, not an instantaneous browser
 probe or a guarantee of continued availability. The portal uses the
 existing read boundary and does not expose raw receipts or logs.
+
+A subsequent scheduler invocation supersedes a previous success even when
+it produces no typed receipt. On Linux the projection correlates systemd
+invocation IDs and terminal job results; on Windows it checks the enrolled
+task's last run, running state and result against the owner receipt. A
+failure, running invocation or missing receipt is not a convergence proof.
+The MCP job projection likewise rejects an earlier receipt if the last
+scheduled run failed or has no matching event.
