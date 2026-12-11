@@ -407,3 +407,28 @@ pages. Peers Orta, Capable, PrivAI, Institut and Museum return 200;
 Cogentia remains 503 and protected Browser 401. No new privileged action by
 agent; owner activation and agent verification are distinct. Working edition
 not frozen. Integrated Guide remains pending; external-assistant page live.
+
+### 2026-12-11 — Corsica2038: DNS_VERIFIED, first release prepared
+
+Canonical host `2038.baronsmariani.org`, origin planned at
+`fracta2:/srv/www/2038/current`. The existing allowlisted provisioner at
+Operium 329fbb2 created precisely one DNS-only CNAME pointing to
+`fracta.fractavolta.com`, automatic TTL. Provider readback: UNCHANGED,
+matching desired state. Both authoritative nameservers and public resolvers
+1.1.1.1 and 8.8.8.8 returned the expected CNAME.
+
+The authenticated normal `host.process.run` route
+(`node:i7-thinkpad-jhr`, `windows-ssh`) resolved the standing JHN v10
+mission and settled its canonical COP budget without a per-effect grant.
+Trace: `hct_2a0e83b9-5b0a-4b77-b273-546d1c70c655`.
+The pinned provisioner was SHA-256 verified and credentials remained in
+the operator process. This reproduces the Corti route; a bare Fracta2
+shell lacking Cloudflare credentials is not a DNS capability failure.
+
+Barons-Mariani [#28](https://github.com/JeanHuguesRobert/barons-Mariani/issues/28):
+CI run 48852820524, revision c9568d5d, prepared 24-file initial site
+`2038-site-d75e15c0de076eac3bc31b63f501becf7b0141a5262da9a3c6f4649a995a09a9`.
+Receipt SHA-256 `be61a2733ad7d4934cf570bc53dbb35865be4f8e05fe4349b72fc0996ef99efe`.
+Generic activation precheck passed. Owner activation remains pending;
+local HTTPS probe still encountered DNS resolution failure immediately
+after the authoritative change. DNS_VERIFIED does not mean LIVE_VERIFIED.
