@@ -432,3 +432,24 @@ Receipt SHA-256 `be61a2733ad7d4934cf570bc53dbb35865be4f8e05fe4349b72fc0996ef99ef
 Generic activation precheck passed. Owner activation remains pending;
 local HTTPS probe still encountered DNS resolution failure immediately
 after the authoritative change. DNS_VERIFIED does not mean LIVE_VERIFIED.
+
+### 2026-12-11 — Corsica2038 LIVE_VERIFIED
+
+The Principal executed the prepared owner activation, confirming
+CURRENT_VERIFIED for the exact initial release and a successful Caddy
+configuration validation and reload at 19:13 UTC. The first independent
+HTTPS verification encountered a transient local DNS resolution failure;
+both public resolvers returned the correct address and the local resolver
+subsequently recovered without configuration changes.
+
+Independent invocation `1be0734c-4406-4b2f-a5be-fef5cb83d536` verified
+all 24 public HTTPS files byte-for-byte, status LIVE_VERIFIED, and
+persisted the detached receipt as the ordinary receipt-store owner:
+`/var/lib/cogentia/state/living-book-resource-receipts/2038-site-d75e15c0de076eac3bc31b63f501becf7b0141a5262da9a3c6f4649a995a09a9/receipt.json`.
+Receipt SHA-256 `be61a2733ad7d4934cf570bc53dbb35865be4f8e05fe4349b72fc0996ef99efe`.
+Root, HTML reader, PDF, EPUB and both addressable resources returned
+HTTP 200 with appropriate content types. TLS certificate SAN matches
+2038.baronsmariani.org; validity ends 2027-03-11. The neighboring Corti
+and Museum sites independently returned HTTP 200. No frozen edition
+was created. This closes the initial public-site deployment checkpoint
+of Barons-Mariani #28, not the research programme itself.
