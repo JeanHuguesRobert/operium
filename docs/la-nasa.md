@@ -229,3 +229,19 @@ Related documents:
 ## Canonical one-sentence definition
 
 > **La Nasa is a Networked Agency Situational Awareness Control Station: an observer-relative, evidence-bearing operational projection that helps humans and authorized agents understand distributed state and agency without pretending to be an omniscient central brain or an authority merely because it can observe the system.**
+
+## 2026-12-11 — Operational convergence evidence
+
+The ONA status and mesh fleet view project the already enrolled owner-local
+extension observations (#87, Cogentia #349) and existing MCP convergence
+job journal. No new scheduler or convergence database. The first two
+declared receipt sources are the Fracta2 systemd service journal and the
+ThinkPad admin local receipt. The ONA reads them without acquiring browser
+management rights. Fleet accepts typed observations from a matching node
+identity, rechecks freshness and restricts fields to version, revision,
+state, timestamp and source. A ten-minute observation age limit is used
+for the three-minute pilot cadence; stale or unavailable is not current.
+A successful scheduled job or reload request is not convergence. This
+view reports the last dated observation, not an instantaneous browser
+probe or a guarantee of continued availability. The portal uses the
+existing read boundary and does not expose raw receipts or logs.

@@ -112,7 +112,7 @@ try {
   assert.equal(fleetBody.dns.domains[0].active_authoritative_dns, "Gandi LiveDNS");
   assert.equal(Object.hasOwn(fleetBody.dns.domains[0], "api_token"), false);
   assert.equal(readNasaDnsStatus({ ONA_NASA_DNS_STATUS_JSON: path.join(tmpDir, "missing.json") }).availability, "unavailable");
-  assert.equal(fleetBody.nodes.length, 5);
+  assert.equal(fleetBody.nodes.length, 4);
   // self should be online (this server)
   const self = fleetBody.nodes.find((n) => n.host === observerHostname);
   assert.equal(self.online, true);

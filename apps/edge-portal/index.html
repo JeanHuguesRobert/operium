@@ -236,6 +236,8 @@
     <article class="card" id="fleet-card">
       <h2>Fleet</h2>
       <div id="fleet" class="fleet-list"><span class="muted">Loading fleet…</span></div>
+      <h2>Operational convergence</h2>
+      <div id="convergence" class="dns-list" style="max-height:9rem;overflow:auto"><span class="muted">Loading convergence evidence…</span></div>
       <h2>Mesh graph</h2>
       <div id="fleet-graph" class="muted" style="font-size:0.72rem">—</div>
       <h2 style="margin-top:0.45rem">DNS configuration</h2>
@@ -298,6 +300,7 @@
     fleetData = data;
     paintPerspective(data);
     renderDns(data && data.dns);
+    renderConvergence((data && data.nodes) || []);
     var nodes = (data && data.nodes) || [];
     if (!nodes.length) {
       fleetEl.innerHTML = '<span class="muted">No nodes</span>';
@@ -332,6 +335,25 @@
       });
     });
     renderFleetMesh(nodes);
+  }
+
+  function renderConvergence(nodes) {
+    var el=document.getElementById("convergence");
+    var rows=[];
+    nodes.forEach(function(n){
+      var items=n.convergence && n.convergence.items;
+      if(!Array.isArray(items))return;
+      items.forEach(function(c){
+        var versions=c.desired_version ?
+          [c.desired_version,c.installed_version,c.loaded_version].map(function(v){return v||"?"}).join(" → ") :
+          [c.desired_revision,c.active_revision].map(function(v){return v?v.slice(0,8):"?"}).join(" → ");
+        var state=c.converged===true?"Converged":(c.state||"unconfirmed");
+        rows.push('<div class="dns-row"><strong>'+esc(n.host+' · '+c.component)+'</strong> · '+esc(state)+
+          '<div class="dns-meta">'+esc(versions)+' · '+esc(c.observed_at||"No dated observation")+'</div>'+
+          '<div class="dns-meta">'+esc(c.source||"unknown source")+'</div></div>');
+      });
+    });
+    el.innerHTML=rows.length?rows.join(""):'<span class="muted">No convergence evidence from responding nodes</span>';
   }
 
   function renderDns(dns) {
