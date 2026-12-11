@@ -325,3 +325,34 @@ necessary units in a coordinated window. Unknown activity or expired
 deferral requires owner review, not an automatic disruptive restart.
 The present increment prepares the selection policy; automated maintenance
 admission and owner installation remain separate work.
+
+### Per-workspace lifecycle policy (2026-12-11)
+
+The existing supervisor is shared by all workspaces. Treat dormancy as an
+explicit lifecycle policy of a workspace, not a property of a person's
+identity or email address. A dedicated human-only workspace can opt in to
+`human-only` with a 30-minute disconnected interval; mixed human/agent
+workspaces and unknown workloads remain always-on. Absence of an automation
+extension is necessary, not sufficient, for human-only classification:
+unattended work must also be excluded by the workspace owner. Active VNC,
+RFB and CDP connections defer sleep; loss of observation must not initiate it.
+For future agent-aware dormancy, integrate pending/active work and wake
+obligations through the existing COP/ONA lifecycle rather than infer
+availability from network connections alone.
+
+For an already provisioned workspace, the existing configuration command
+accepts `--idle-only --idle-mode human-only --idle-seconds 1800`. It changes
+only the two lifecycle assignments, preserving other configuration and
+ownership/mode. It requires an existing readable regular file, rejects
+ambiguous lifecycle/extension assignments, and does not change or grant
+access. The existing access-policy gate remains mandatory for access changes.
+Use the same command with `--idle-only --idle-mode disabled` to opt out.
+The optional explicit `--restart` reloads the one workspace; coordinate
+work in progress first. A dry-run does not modify the file. The owner must
+verify normal close, dormancy, memory reclamation and a real reconnect before
+claiming acceptance. Configuration is not itself a successful wake test.
+
+The per-instance desired-state projection can subsequently carry this policy
+in the existing private personal-twin service binding. No database migration
+or automatic policy activation for existing instances is implied by this
+increment.

@@ -12,10 +12,12 @@ Usage:
     [--bind public|mesh] [--waiver none|principal-lab]
     [--chrome-restart on-exit|off] [--cooldown SECONDS]
     [--idle-mode disabled|human-only] [--idle-seconds SECONDS]
-    [--restart] [--dry-run]
+    [--idle-only] [--restart] [--dry-run]
 
 Writes /etc/operium/hosted-browser/<unix>.env after hosted-workspace-policy.sh
 allows the pair. Default new values: kiosk, lab-sesame, public, no waiver.
+--idle-only requires an existing workspace and explicit idle mode; it changes
+only idle policy, never identity, authentication, desktop or network policy.
 EOF
 }
 
@@ -32,6 +34,7 @@ chrome_restart=''
 cooldown=''
 idle_mode=''
 idle_seconds=''
+idle_only=false
 do_restart=false
 dry_run=false
 
@@ -46,6 +49,7 @@ while (($#)); do
     --cooldown) cooldown="${2:-}"; shift 2 ;;
     --idle-mode) idle_mode="${2:?missing idle mode}"; shift 2 ;;
     --idle-seconds) idle_seconds="${2:?missing idle seconds}"; shift 2 ;;
+    --idle-only) idle_only=true; shift ;;
     --restart) do_restart=true; shift ;;
     --dry-run) dry_run=true; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -53,12 +57,31 @@ while (($#)); do
   esac
 done
 
-if [[ -z "$unix_user" || ! "$unix_user" =~ ^hosted-[a-z0-9]+$ ]]; then
+if [[ -z "$unix_user" || ! "$unix_user" =~ ^hosted-[a-z0-9][a-z0-9-]{0,24}$ ]]; then
   echo "--unix must look like hosted-<key>" >&2
   exit 64
 fi
 
 env_file="${env_dir}/${unix_user}.env"
+if "$idle_only"; then
+  if [[ -z "$idle_mode" || -n "$session$assurance$bind$waiver$chrome_restart$cooldown" ]]; then
+    echo "--idle-only requires explicit --idle-mode and excludes other policy changes" >&2
+    exit 64
+  fi
+  if [[ ! -f "$env_file" || -L "$env_file" || ! -r "$env_file" ]]; then
+    echo "idle-only requires a readable existing regular workspace configuration" >&2
+    exit 66
+  fi
+  # Do not silently interpret a complex or duplicate systemd assignment as absent.
+  for key in HOSTED_BROWSER_IDLE_MODE HOSTED_BROWSER_IDLE_SECONDS HOSTED_CHROME_RESTART HOSTED_BROWSER_LOAD_EXTENSION; do
+    count="$(grep -Ec "^[[:space:]]*$key[[:space:]]*=" "$env_file" || true)"
+    plain="$(grep -c "^$key=" "$env_file" || true)"
+    if ((count > 1 || count != plain)); then
+      echo "ambiguous workspace policy assignment: $key" >&2
+      exit 65
+    fi
+  done
+fi
 
 read_env() {
   local key="$1" default="$2"
@@ -90,7 +113,7 @@ if [[ ! "$cooldown" =~ ^[0-9]+$ ]] || ((cooldown < 1 || cooldown > 300)); then
   exit 64
 fi
 
-if ! bash "$policy" check --session "$session" --assurance "$assurance" --bind "$bind" --waiver "$waiver" --host-admin never; then
+if ! "$idle_only" && ! bash "$policy" check --session "$session" --assurance "$assurance" --bind "$bind" --waiver "$waiver" --host-admin never; then
   exit 75
 fi
 
@@ -135,6 +158,38 @@ fi
 
 
 plan() { printf '[plan] %s\n' "$*"; }
+
+if "$idle_only"; then
+  if "$dry_run"; then
+    plan "change only idle policy of ${unix_user}: idle_mode=${idle_mode} idle_seconds=${idle_seconds}"
+    "$do_restart" && plan "systemctl restart hosted-browser@${unix_user}.service"
+    exit 0
+  fi
+  if [[ "$(id -u)" -ne 0 ]]; then
+    echo "run as root (for example: sudo $0 ...)" >&2
+    exit 77
+  fi
+  # Preserve the existing access policy, private fields, ownership and mode.
+  # Atomic replacement in the same directory; no credential reads or logging.
+  before="$(sha256sum "$env_file")"
+  tmp="$(mktemp "${env_dir}/.idle-policy.XXXXXX")"
+  trap 'rm -f "$tmp"' EXIT
+  awk '!/^HOSTED_BROWSER_IDLE_(MODE|SECONDS)=/' "$env_file" > "$tmp"
+  printf '%s\n' "HOSTED_BROWSER_IDLE_MODE=${idle_mode}" "HOSTED_BROWSER_IDLE_SECONDS=${idle_seconds}" >> "$tmp"
+  chown --reference="$env_file" "$tmp"
+  chmod --reference="$env_file" "$tmp"
+  if [[ "$before" != "$(sha256sum "$env_file")" ]]; then
+    echo "workspace configuration changed concurrently; retry after review" >&2
+    exit 73
+  fi
+  mv -T "$tmp" "$env_file"
+  printf 'Configured idle policy only: %s mode=%s seconds=%s\n' "$unix_user" "$idle_mode" "$idle_seconds"
+  if "$do_restart"; then
+    systemctl restart "hosted-browser@${unix_user}.service"
+  fi
+  exit 0
+fi
+
 
 if "$dry_run"; then
   plan "write ${env_file} session=${session} assurance=${assurance} bind=${bind} waiver=${waiver} chrome_restart=${chrome_restart} cooldown=${cooldown} idle_mode=${idle_mode} idle_seconds=${idle_seconds}"

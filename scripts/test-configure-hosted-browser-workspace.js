@@ -50,5 +50,24 @@ try {
  fs.writeFileSync(file,initial);
  const badUnix=run(["--unix","../../somewhere","--dry-run"]);
  assert.equal(badUnix.status,64);
+ // Lifecycle-only changes must not rewrite or re-authorize existing access settings.
+ const desktop=initial+"HOSTED_SESSION=desktop\nHOSTED_ASSURANCE=lab-sesame\nHOSTED_BIND=public\n";
+ fs.writeFileSync(file,desktop);
+ const idleOnly=run(["--unix","hosted-synthetic","--idle-only","--idle-mode","human-only","--dry-run"]);
+ assert.equal(idleOnly.status,0,idleOnly.stderr);
+ assert.match(idleOnly.stdout,/change only idle policy.*idle_seconds=1800/);
+ assert.doesNotMatch(idleOnly.stdout,/SHOULD_NOT_BE_EMITTED/);
+ assert.equal(fs.readFileSync(file,"utf8"),desktop);
+ assert.equal(run(["--unix","hosted-synthetic","--idle-only","--idle-mode","human-only","--session","kiosk","--dry-run"]).status,64);
+ assert.equal(run(["--unix","hosted-synthetic","--idle-only","--dry-run"]).status,64);
+ assert.equal(run(["--unix","hosted-nonexistent","--idle-only","--idle-mode","human-only","--dry-run"]).status,66);
+ fs.writeFileSync(file,desktop+"HOSTED_BROWSER_LOAD_EXTENSION=/fixture/extension\n");
+ assert.equal(run(["--unix","hosted-synthetic","--idle-only","--idle-mode","human-only","--dry-run"]).status,75);
+ fs.writeFileSync(file,desktop+"HOSTED_BROWSER_IDLE_MODE=disabled\nHOSTED_BROWSER_IDLE_MODE=human-only\n");
+ assert.equal(run(["--unix","hosted-synthetic","--idle-only","--idle-mode","human-only","--dry-run"]).status,65);
+ fs.writeFileSync(file,desktop);
+ const hyphenated=path.join(root,"hosted-person-example.env");
+ fs.writeFileSync(hyphenated,desktop);
+ assert.equal(run(["--unix","hosted-person-example","--idle-only","--idle-mode","human-only","--dry-run"]).status,0);
  console.log("hosted-workspace config dry-run and strict policy: PASS");
 } finally {fs.rmSync(root,{recursive:true,force:true});}
