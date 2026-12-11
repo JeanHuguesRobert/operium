@@ -42,3 +42,22 @@ test('exact app-owned sibling lock identifies all dependency changes',()=>{
   {...lock,revisions:{...lock.revisions,other:a}},{...lock,inseme_runtime_lock_sha256:'x'},{...lock,extra:true}])
   assert.throws(()=>parseMcpDependencyLock(x),/invalid_mcp_dependency_lock/);
 });
+
+test('declared convergence targets are platform-neutral and node-local',()=>{
+ const targets=[
+  {id:'navigation-extension:local',enabled:true,script:'cogentia/scripts/ops/reconcile-navigation-extension.mjs',args:['C:/fixture/extension','C:/fixture/release/manifest.json'],interval_ms:60000},
+  {id:'website:fixture',enabled:true,script:'operium/scripts/ops/fixture-deploy.js'},
+  {id:'disabled',enabled:false,script:'not-used'},
+ ];
+ const node={hostname:'thinkpad',resource_id:'resource://thinkpad',mainline_convergence:{enabled:true,targets}};
+ const jobs=resolveNodeJobs({catalogueNode:node,hostname:'thinkpad',env:{}});
+ assert.deepEqual(jobs.map(j=>j.job_id),['convergence:navigation-extension:local','convergence:website:fixture']);
+ assert.deepEqual(jobs[0].config.args,targets[0].args);
+ assert.equal(jobs[0].interval_ms,60000);
+ assert.equal(resolveNodeJobs({catalogueNode:node,hostname:'other',env:{}}).length,0);
+ assert.equal(resolveNodeJobs({catalogueNode:node,hostname:'thinkpad',env:{ONA_JOBS:'convergence:website:fixture'}}).length,1);
+ for(const target of [{...targets[0],script:'../arbitrary.js'},{...targets[0],interval_ms:0},{...targets[0],args:[{}]}]){
+  assert.throws(()=>resolveNodeJobs({catalogueNode:{...node,mainline_convergence:{enabled:true,targets:[target]}},hostname:'thinkpad',env:{}}),/invalid_mainline_convergence_target/);
+ }
+ assert.throws(()=>resolveNodeJobs({catalogueNode:{...node,mainline_convergence:{enabled:true,targets:[targets[0],targets[0]]}},hostname:'thinkpad',env:{}}),/duplicate_mainline_convergence_target/);
+});

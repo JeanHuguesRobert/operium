@@ -5,7 +5,7 @@ visibility: public
 lifecycle_state: active
 language: en
 date: "2026-11-23"
-last_modified_at: "2026-11-23"
+last_modified_at: "2026-12-11"
 license: CC BY-SA 4.0
 affiliation: Institut Mariani / C.O.R.S.I.C.A., 1 cours Paoli, F-20250 Corte, Corsica
 update_policy: UP-DEFAULT-REVIEWED
@@ -87,3 +87,36 @@ still main. A manifest records the exact combination. Dependency-only
 updates require updating the application lock; this does not automatically
 advance an explicitly pinned dependency when its upstream main changes.
 No root broker changes or new permissions are involved.
+
+## Per-node convergence targets — 11 December 2026
+
+[Operium #87](https://github.com/JeanHuguesRobert/operium/issues/87) extends
+the existing ONA scheduler rather than adding an orchestration service.
+A node's trusted local catalogue can declare several explicit targets:
+
+```yaml
+mainline_convergence:
+  enabled: true
+  targets:
+    - id: navigation-extension:local
+      enabled: true
+      script: cogentia/scripts/ops/reconcile-navigation-extension.mjs
+      args: [ABS_INSTALLED_DIR, ABS_DESIRED_MANIFEST]
+      interval_ms: 60000
+```
+
+The example requires owner-authorized local paths and an already synchronized
+desired manifest. The existing MCP pilot continues to use its original
+`services` entry. Each target produces an ordinary script job with a
+`convergence:` prefix, obeying the existing node match, job allowlist and
+disable switches. Duplicate IDs and invalid descriptors are errors.
+The catalogue supplies intent, not permission to change another user's
+installation or restart a protected service.
+
+The adapter must report actual desired/installed/loaded identity, the
+observed state and whether convergence is verified in its existing job
+result detail. A successful observation or a reload acknowledgement is
+not completion. ONA's existing journal persists the detail; use it for
+NASA/work projections rather than introducing a new convergence database.
+This first generic registration does not itself install files, enroll
+a live extension, close COP work, or prove that a browser is current.
