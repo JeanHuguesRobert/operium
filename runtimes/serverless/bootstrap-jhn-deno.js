@@ -7,7 +7,9 @@ import {readFileSync,statSync} from 'node:fs';
 import {spawn} from 'node:child_process';
 import {createHmac} from 'node:crypto';
 import {resolve} from 'node:path';
-import dotenv from '../../../inseme/node_modules/dotenv/lib/main.js';
+import {createRequire} from 'node:module';
+// Resolve the installed public package entry, not its version-specific layout.
+const dotenv=createRequire(new URL('../../../inseme/package.json',import.meta.url))('dotenv');
 const source='/srv/cogentia/repos/inseme/.env';
 const runtime='/home/ubuntu/.local/lib/node_modules/deno/deno';
 const directory=resolve(import.meta.dirname);
