@@ -220,3 +220,22 @@ The soft timer is disarmed before any removal intent; batches contain at
 most four releases. The protected hard deadline still retains uncertainty
 if an actual removal is interrupted. This does not claim that every
 possible stalled filesystem operation can be safely auto-reconciled.
+
+### Protected deletion phase (FBF)
+
+A broker requesting `--phase-protocol-v1` requires the ready frame,
+then a plan-digest-bound deletion acknowledgement before the collector
+can create its deletion journal. The worker emits no deletion intent
+until this acknowledgement is received. Older installed brokers can
+still execute the legacy path during the reviewed forward upgrade.
+The worker records the exact request, protected phase, bounded cause,
+exit/signal and disappearance observation; scan-budget deferral remains
+distinct from ordinary lock contention. A completed scan still does
+not imply that every historical layout is qualified.
+
+The new broker automatically reconciles an interrupted qualification
+only after the worker and its group are gone, the broker cgroup is
+idle apart from itself, the selected application process is unchanged,
+and no deletion acknowledgement was issued. An interruption after
+the protected deletion boundary remains uncertain: do not infer zero
+effects or blindly release exclusion. No new owner policy or scheduler.

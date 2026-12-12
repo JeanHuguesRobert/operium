@@ -17,6 +17,7 @@ import re
 import shutil
 import signal
 import stat
+import sys
 import subprocess
 import tarfile
 import time
@@ -442,7 +443,16 @@ class ScanBudget:
         signal.signal(signal.SIGALRM,self.previous)
 
 
-def apply(raw, expected, *, budget=None):
+def broker_phase_gate(request_id, expected):
+    # The protected broker fsyncs its effect boundary before granting it.
+    # Older brokers use the unchanged legacy path; a new broker explicitly
+    # requires this protocol through a command-line option.
+    print(json.dumps({'phase':'delete','request_id':request_id,'plan_sha256':expected}),flush=True)
+    require(sys.stdin.readline(128) == 'DELETE '+expected+'\n',
+            'Protected broker did not acknowledge deletion boundary')
+
+
+def apply(raw, expected, *, budget=None, gate=None):
     require(digest(raw) == expected, 'Plan hash differs')
     p = json.loads(raw)
     require(p.get('schema') == plan_schema(), 'Invalid plan')
@@ -457,6 +467,7 @@ def apply(raw, expected, *, budget=None):
     # last reference scan before the journal so a deadline can defer cleanly.
     require(not set(revisions) & live_refs(), 'A new reference appeared')
     if budget is not None:budget.finish()
+    if gate is not None:gate(expected)
     path = RECEIPTS/(receipt_prefix()+time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())+'-'+str(os.getpid())+'.jsonl')
     with path.open('x') as out:
         def record(value):
@@ -505,8 +516,10 @@ def current_pins():
     return {output[0],local}
 
 
-def collect(request_id):
+def collect(request_id, *, phase_protocol=False):
     protected_lock_proof(3, request_id)
+    if phase_protocol:
+        print(json.dumps({'phase':'ready','request_id':request_id}),flush=True)
     fd = os.open(LIFECYCLE_LOCK, os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW, 0o600)
     try:
         st=os.fstat(fd)
@@ -537,7 +550,7 @@ def collect(request_id):
                     prepared={'schema':plan_schema(),'pins':sorted(pins),'releases':eligible}
                     raw=canonical(prepared)
                     require(current_pins()==pins,'Canonical desired revision advanced')
-                    result={'ok':True,'state':'verified',**apply(raw,digest(raw),budget=budget),'unqualified':rejected}
+                    result={'ok':True,'state':'verified',**apply(raw,digest(raw),budget=budget,gate=(lambda expected:broker_phase_gate(request_id,expected)) if phase_protocol else None),'unqualified':rejected}
         except ScanBudgetExhausted:
             # The protected broker already recognizes busy as a clean
             # no-effect deferral. No cache claims a completed scan.
@@ -564,10 +577,12 @@ def main():
     a.add_argument('--apply-plan', type=Path)
     a.add_argument('--expected-sha256')
     a.add_argument('--collect-request')
+    a.add_argument('--phase-protocol-v1',action='store_true')
     a.add_argument('--target',choices=('mcp-cogentia','operium-node-agent'),default='mcp-cogentia')
     a.add_argument('--inspect',action='store_true')
     a.add_argument('--prepare-ona-runtime',action='store_true')
     args = a.parse_args()
+    require(not args.phase_protocol_v1 or args.collect_request,'Collection protocol requires a broker request')
     TARGET=args.target
     if TARGET=='operium-node-agent':BASE=ONA_BASE
     require(os.geteuid() != 0 and BASE.is_dir() and not BASE.is_symlink()
@@ -598,7 +613,7 @@ def main():
         print(json.dumps({'target':TARGET,'items':items},sort_keys=True))
     elif args.collect_request:
         require(not args.revision and not args.pin and not args.apply_plan and not args.expected_sha256, 'Unexpected collection arguments')
-        print(json.dumps(collect(args.collect_request),sort_keys=True))
+        print(json.dumps(collect(args.collect_request,phase_protocol=args.phase_protocol_v1),sort_keys=True),flush=True)
     elif args.apply_plan:
         raise ValueError('Production collection requires the protected broker route')
     else:

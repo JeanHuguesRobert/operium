@@ -199,7 +199,11 @@ with tempfile.TemporaryDirectory(prefix='ona-shared-runtime-') as td:
     (deps/'dependency.js').write_text('export const value = 42;')
     m.BASE=base;m.REPOS=repos;m.RECEIPTS=root/'receipts';m.RECEIPTS.mkdir()
     m.live_refs=lambda:set();m.health=lambda:{'fixture':True}
-    plan=m.canonical(m.plan([rev],[]));result=m.apply(plan,m.digest(plan))
+    plan=m.canonical(m.plan([rev],[]))
+    def deny_gate(expected):raise ValueError('gate denied')
+    reject(lambda:m.apply(plan,m.digest(plan),gate=deny_gate),'gate denied')
+    assert release.exists() and not list(m.RECEIPTS.iterdir())
+    result=m.apply(plan,m.digest(plan))
     assert result['removed']==1 and not release.exists() and resource.is_dir()
     assert (resource/'alias.js').read_text()=='export const value = 42;'
 print('ONA_SHARED_RUNTIME_GC_TEST_PASS')
@@ -217,3 +221,13 @@ with m.ScanBudget(0.02) as budget:
     budget.finish()
     time.sleep(0.04)
 print('PRE_DELETION_SCAN_BUDGET_TEST_PASS')
+
+# The gate must be acknowledged before a deletion journal or removal exists.
+import io
+from unittest.mock import patch
+with patch.object(m.sys,'stdin',io.StringIO('DENIED\n')),patch('builtins.print') as output:
+    reject(lambda:m.broker_phase_gate('ticket','a'*64),'did not acknowledge')
+    assert json.loads(output.call_args.args[0])=={'phase':'delete','request_id':'ticket','plan_sha256':'a'*64}
+with patch.object(m.sys,'stdin',io.StringIO('DELETE '+'a'*64+'\n')),patch('builtins.print'):
+    m.broker_phase_gate('ticket','a'*64)
+print('PROTECTED_COLLECTION_PHASE_GATE_TEST_PASS')

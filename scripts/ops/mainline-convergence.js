@@ -275,7 +275,14 @@ async function collectRetiredReleases(active,{ona=false,mcpActive=active}={}){
   const result=await sendIssuerRequest({op:'service.collect',service:ona?'operium-node-agent.service':'mcp-cogentia.service',request_id},{timeout_ms:145000});
   return {request_id,state:result.state||'blocked',ok:result.ok===true,removed:result.removed??null,
    reclaimed_bytes:result.reclaimed_bytes??null,complete:result.complete===true,
-   receipt:result.receipt||null,error:result.error||null};
+   receipt:result.receipt||null,error:result.error||null,
+   reason:result.reason==='scan_budget_exhausted'?'scan_budget_exhausted':null,
+   phase:['qualification','deletion_authorized','deletion_verified','reconciled_before_deletion','awaiting_ready'].includes(result.phase)?result.phase:null,
+   worker:result.worker&&['timeout','output_limit','protocol_error','pipe_error','spawn_error','incomplete_frame','signal','exit','nonzero_exit'].includes(result.worker.cause)?{
+    cause:result.worker.cause,exit_code:Number.isInteger(result.worker.exit_code)?result.worker.exit_code:null,
+    signal:typeof result.worker.signal==='string'&&/^SIG[A-Z0-9]+$/.test(result.worker.signal)?result.worker.signal:null,
+    process_group_gone:result.worker.process_group_gone===true
+   }:null};
  }catch(e){return {request_id,ok:false,state:'observation_failed',error:String(e.message).split('\n')[0].slice(0,200)};}
 }
 // A nonblocking owner-local flock collision is an observation of contention,
