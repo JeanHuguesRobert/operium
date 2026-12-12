@@ -83,3 +83,14 @@ test('local lock contention is a deferred observation, not successful convergenc
  assert.equal(convergenceException(Error('deployment_busy_or_reconciliation_required')).ok,false);
  assert.equal(convergenceException(Error('unexpected_release_lifecycle_lock')).ok,false);
 });
+
+import {collectionCacheCurrent} from './ops/mainline-convergence.js';
+test('collector code changes, age and retirement of ONA dependencies reopen a completed scan',()=>{
+ const cached={active:a,ok:true,complete:true,collector_sha256:'digest'};
+ const input={active:a,collectorSha:'digest',ageMs:10};
+ assert.equal(collectionCacheCurrent(cached,input),true);
+ assert.equal(collectionCacheCurrent(cached,{...input,collectorSha:'new'}),false);
+ assert.equal(collectionCacheCurrent(cached,{...input,ageMs:600001}),false);
+ assert.equal(collectionCacheCurrent(cached,{...input,otherScanNewer:true}),false);
+ assert.equal(collectionCacheCurrent({...cached,collector_sha256:undefined},input),false);
+});

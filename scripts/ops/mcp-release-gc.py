@@ -20,6 +20,9 @@ import time
 from urllib.request import urlopen
 
 BASE = Path('/srv/cogentia/releases/mcp-cogentia')
+ONA_BASE = BASE.parent/'operium-node-agent'
+TARGET = 'mcp-cogentia'
+COLLECTOR_SHA256 = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 REPOS = Path('/srv/cogentia/repos')
 RECEIPTS = Path('/srv/cogentia/state/maintenance')
 LIFECYCLE_LOCK = RECEIPTS/'mcp-release-lifecycle.lock'
@@ -136,10 +139,6 @@ def incoming(base, roots, units=(), proc_root=None):
             except OSError:
                 pass
             try:
-                add((p/'maps').read_text(errors='replace'))
-            except OSError:
-                pass
-            try:
                 for f in (p/'fd').iterdir():
                     try:
                         add(os.readlink(f))
@@ -163,11 +162,86 @@ def live_refs():
     return refs
 
 
+def verify_published_source(repos, name, revision, directory, extras):
+    branch = 'origin/master' if name == 'Inox' else 'origin/main'
+    require(isinstance(revision,str) and SHA.fullmatch(revision), 'Invalid source revision')
+    marker = directory/'REVISION'
+    require(not directory.is_symlink() and not marker.is_symlink() and
+            marker.read_bytes() == (revision+'\n').encode(), 'Revision marker differs')
+    require(subprocess.run(['git','-C',str(repos/name),'merge-base','--is-ancestor',
+                            revision,branch],stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL).returncode == 0,
+            'Source is not in published history')
+    archive_equal(repos/name,revision,directory,extras)
+
+
+def qualify_historical(base,repos,rev,p):
+    names=set(q.name for q in p.iterdir())
+    require({'cogentia','inseme'} <= names <= {'cogentia','Inox','inseme','operium'},
+            'Unexpected historical release entries')
+    links={}
+    app=p/'cogentia'
+    for name in names-{'cogentia'}:
+        q=p/name
+        if name=='Inox' and not q.is_symlink():
+            marker=q/'REVISION'
+            require(not marker.is_symlink(),'Invalid revision marker')
+            dep=marker.read_text().strip()
+            verify_published_source(repos,name,dep,q,{'REVISION'})
+        else:
+            require(q.is_symlink() and q.is_dir(),'Not a thin release: '+name)
+            links[name]=os.readlink(q)
+    link=app/'node_modules'
+    require(link.is_symlink() and link.is_dir(),'Not a thin release: cogentia/node_modules')
+    links['cogentia/node_modules']=os.readlink(link)
+    verify_published_source(repos,'cogentia',rev,app,{'REVISION','node_modules'})
+    st=p.stat()
+    return {'revision':rev,'device':st.st_dev,'inode':st.st_ino,'mtime_ns':st.st_mtime_ns,
+            'manifest_sha256':None,'manifest':{'schema':'operium.historical-source-only/v1','desired':rev},
+            'links':links}
+
+
+def qualify_ona(base,repos,rev,protected):
+    require(SHA.fullmatch(rev) is not None and rev not in protected,'Referenced or invalid revision')
+    p=base/rev
+    require(not p.is_symlink() and p.is_dir() and p.resolve().parent==base.resolve(),
+            'Unexpected release root')
+    require(set(q.name for q in p.iterdir())=={'operium','cogentia','inseme','release-manifest.json'},
+            'Unexpected ONA release entries')
+    mp=p/'release-manifest.json'
+    require(not mp.is_symlink() and mp.is_file(),'Invalid manifest')
+    raw=mp.read_bytes();m=json.loads(raw)
+    require(isinstance(m,dict) and m.get('operium')==rev and
+            set(m)=={'operium','cogentia','inseme','package_lock_sha256','node'},
+            'Invalid ONA manifest identity')
+    links={}
+    for name in ('cogentia','inseme'):
+        q=p/name;revision=m.get(name)
+        require(isinstance(revision,str) and SHA.fullmatch(revision) and
+                q.is_symlink() and q.is_dir() and
+                (q/'REVISION').read_bytes()==(revision+'\n').encode(),
+                'ONA dependency differs: '+name)
+        links[name]=os.readlink(q)
+    app=p/'operium'
+    link=app/'node_modules'
+    require(link.is_symlink() and link.is_dir(),'Not a thin ONA release')
+    links['operium/node_modules']=os.readlink(link)
+    require(digest((app/'package-lock.json').read_bytes())==m.get('package_lock_sha256'),
+            'ONA dependency lock differs')
+    verify_published_source(repos,'operium',rev,app,{'REVISION','node_modules'})
+    st=p.stat()
+    return {'revision':rev,'device':st.st_dev,'inode':st.st_ino,'mtime_ns':st.st_mtime_ns,
+            'manifest_sha256':digest(raw),'manifest':m,'links':links}
+
+
 def qualify(base, repos, rev, protected):
+    if TARGET=='operium-node-agent':return qualify_ona(base,repos,rev,protected)
     require(SHA.fullmatch(rev) is not None and rev not in protected, 'Referenced or invalid revision')
     p = base/rev
     require(not p.is_symlink() and p.is_dir() and p.resolve().parent == base.resolve(),
             'Unexpected release root')
+    if not (p/'convergence.json').exists() and not (p/'convergence.json').is_symlink():
+        return qualify_historical(base,repos,rev,p)
     require(set(x.name for x in p.iterdir()) ==
             {'cogentia','Inox','inseme','operium','convergence.json'}, 'Unexpected release entries')
     mpath = p/'convergence.json'
@@ -242,12 +316,20 @@ def free_bytes(base):
     return s.f_bavail*s.f_frsize
 
 
+def plan_schema():
+    return 'operium.ona-thin-release-gc/v1' if TARGET=='operium-node-agent' else 'operium.mcp-thin-release-gc/v1'
+
+
+def receipt_prefix():
+    return 'ona-self-gc-' if TARGET=='operium-node-agent' else 'mcp-gc-'
+
+
 def plan(revisions, pins):
     require(len(revisions) == len(set(revisions)) and 0 < len(revisions) <= 64,
             'Invalid batch size')
     require(all(SHA.fullmatch(p) for p in pins), 'Invalid protected pin')
     protected = set(pins) | live_refs()
-    return {'schema':'operium.mcp-thin-release-gc/v1',
+    return {'schema':plan_schema(),
             'pins': sorted(set(pins)),
             'releases':[qualify(BASE, REPOS, rev, protected) for rev in revisions]}
 
@@ -255,7 +337,7 @@ def plan(revisions, pins):
 def apply(raw, expected):
     require(digest(raw) == expected, 'Plan hash differs')
     p = json.loads(raw)
-    require(p.get('schema') == 'operium.mcp-thin-release-gc/v1', 'Invalid plan')
+    require(p.get('schema') == plan_schema(), 'Invalid plan')
     revisions = [r['revision'] for r in p['releases']]
     require(plan(revisions, p['pins']) == p, 'Plan no longer matches live state')
     require(shutil.rmtree.avoids_symlink_attacks, 'No safe directory removal implementation')
@@ -263,7 +345,7 @@ def apply(raw, expected):
     # or authority is minted by this unprivileged program.
     before = free_bytes(BASE)
     prehealth = health()
-    path = RECEIPTS/('mcp-gc-'+time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())+'-'+str(os.getpid())+'.jsonl')
+    path = RECEIPTS/(receipt_prefix()+time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())+'-'+str(os.getpid())+'.jsonl')
     with path.open('x') as out:
         def record(value):
             out.write(json.dumps(value,sort_keys=True)+'\n')
@@ -299,16 +381,17 @@ def protected_lock_proof(fd, request_id):
     require(fcntl.fcntl(fd, fcntl.F_GETFL) & os.O_ACCMODE == os.O_RDONLY,
             'Read-only lock proof required')
     require(os.pread(fd, 256, 0) == (request_id+'\n').encode()
-            and request_id.startswith('ona-gc-'), 'Deployment lock identity differs')
+            and request_id.startswith('ona-self-gc-' if TARGET=='operium-node-agent' else 'ona-gc-'), 'Deployment lock identity differs')
 
 
 def current_pins():
     # Keep the canonical desired revision, local unpublished preparation,
     # and every referenced release. Fetch does not modify the checkout.
-    output = git(REPOS/'cogentia','ls-remote','--exit-code','origin','refs/heads/main').decode().split()
+    repo=REPOS/('operium' if TARGET=='operium-node-agent' else 'cogentia')
+    output = git(repo,'ls-remote','--exit-code','origin','refs/heads/main').decode().split()
     require(len(output)==2 and SHA.fullmatch(output[0]) and output[1]=='refs/heads/main',
             'Canonical desired revision unavailable')
-    local = git(REPOS/'cogentia','rev-parse','HEAD').decode().strip()
+    local = git(repo,'rev-parse','HEAD').decode().strip()
     require(SHA.fullmatch(local), 'Local revision unavailable')
     return {output[0],local}
 
@@ -324,7 +407,7 @@ def collect(request_id):
         except BlockingIOError:return {'ok':False,'state':'busy','removed':0}
         # Only the existing convergence worker schedules this collector.
         # A previous interrupted preparation is not eligible.
-        if any(BASE.glob('.convergence-*')):
+        if any(BASE.glob('.convergence-*')) or any(BASE.glob('.prepare-*')):
             return {'ok':False,'state':'preparation_present','removed':0}
         pins=current_pins()
         protected=pins|live_refs()
@@ -340,35 +423,53 @@ def collect(request_id):
         complete=not eligible
         if not eligible:result={'ok':True,'state':'current','removed':0,'unqualified':rejected}
         else:
-            prepared={'schema':'operium.mcp-thin-release-gc/v1','pins':sorted(pins),'releases':eligible}
+            prepared={'schema':plan_schema(),'pins':sorted(pins),'releases':eligible}
             raw=canonical(prepared)
             require(current_pins()==pins,'Canonical desired revision advanced')
             result={'ok':True,'state':'verified',**apply(raw,digest(raw)),'unqualified':rejected}
         # Only a completed scan for the exact active revision suppresses
         # subsequent scans. A full batch remains outstanding work.
-        active=subprocess.check_output(['systemctl','show','mcp-cogentia.service','-p','WorkingDirectory','--value'],text=True).strip()
-        match=re.fullmatch(re.escape(str(BASE))+r'/([a-f0-9]{40})/cogentia',active)
+        active=subprocess.check_output(['systemctl','show',TARGET+'.service','-p','WorkingDirectory','--value'],text=True).strip()
+        match=re.fullmatch(re.escape(str(BASE))+r'/([a-f0-9]{40})/'+('operium' if TARGET=='operium-node-agent' else 'cogentia'),active)
         require(match is not None,'Unexpected active MCP directory')
-        result.update(active=match.group(1),complete=complete)
-        temp=RECEIPTS/('mcp-gc-latest.'+str(os.getpid())+'.tmp')
+        result.update(active=match.group(1),complete=complete,collector_sha256=COLLECTOR_SHA256)
+        temp=RECEIPTS/(receipt_prefix()+'latest.'+str(os.getpid())+'.tmp')
         with temp.open('x') as out:
             out.write(json.dumps(result,sort_keys=True)+'\n');out.flush();os.fsync(out.fileno())
-        os.replace(temp,RECEIPTS/'mcp-gc-latest.json')
+        os.replace(temp,RECEIPTS/(receipt_prefix()+'latest.json'))
         return result
     finally:os.close(fd)
 
 
 def main():
+    global BASE,TARGET
     a = argparse.ArgumentParser(description=__doc__)
     a.add_argument('--revision', action='append', default=[])
     a.add_argument('--pin', action='append', default=[])
     a.add_argument('--apply-plan', type=Path)
     a.add_argument('--expected-sha256')
     a.add_argument('--collect-request')
+    a.add_argument('--target',choices=('mcp-cogentia','operium-node-agent'),default='mcp-cogentia')
+    a.add_argument('--inspect',action='store_true')
     args = a.parse_args()
+    TARGET=args.target
+    if TARGET=='operium-node-agent':BASE=ONA_BASE
     require(os.geteuid() != 0 and BASE.is_dir() and not BASE.is_symlink()
             and BASE.stat().st_uid == os.geteuid(), 'Run as ordinary release owner')
-    if args.collect_request:
+    if args.inspect:
+        require(not args.collect_request and not args.revision and not args.pin and not args.apply_plan and not args.expected_sha256,'Unexpected inspection arguments')
+        protected=current_pins()|live_refs()
+        items=[]
+        for p in sorted(BASE.iterdir()):
+            if not SHA.fullmatch(p.name):continue
+            try:
+                qualify(BASE,REPOS,p.name,protected)
+                state='qualified'
+            except (ValueError,OSError,subprocess.CalledProcessError) as e:
+                state=str(e).split(':')[0][:120]
+            items.append({'revision':p.name,'state':state})
+        print(json.dumps({'target':TARGET,'items':items},sort_keys=True))
+    elif args.collect_request:
         require(not args.revision and not args.pin and not args.apply_plan and not args.expected_sha256, 'Unexpected collection arguments')
         print(json.dumps(collect(args.collect_request),sort_keys=True))
     elif args.apply_plan:

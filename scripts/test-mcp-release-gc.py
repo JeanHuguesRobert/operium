@@ -107,3 +107,61 @@ with tempfile.TemporaryDirectory(prefix='mcp-gc-v2-') as td:
     assert result['removed']==1 and not release.exists()
     assert all((shared/name/'preserve.txt').read_text()=='must survive' for name in revisions)
 print('MCP_V2_SOURCE_ONLY_GC_TEST_PASS')
+
+# Historical copies without a synthetic manifest are eligible only if
+# they contain published source and borrowed dependencies, no extra evidence.
+with tempfile.TemporaryDirectory(prefix='mcp-historical-source-') as td:
+    root=Path(td);base=root/'releases';base.mkdir();repos=root/'repos';repos.mkdir()
+    app=repos/'cogentia';app.mkdir();git(app,'init','-b','main')
+    (app/'source.txt').write_text('published historical source')
+    git(app,'add','.');git(app,'-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-m','historical')
+    rev=git(app,'rev-parse','HEAD');git(app,'update-ref','refs/remotes/origin/main',rev)
+    release=base/rev;release.mkdir();dest=release/'cogentia';dest.mkdir()
+    (dest/'source.txt').write_bytes((app/'source.txt').read_bytes())
+    (dest/'REVISION').write_text(rev+'\n')
+    shared=root/'shared';shared.mkdir();(shared/'keep').write_text('keep')
+    (dest/'node_modules').symlink_to(shared);(release/'inseme').symlink_to(shared)
+    assert m.qualify(base,repos,rev,set())['manifest']['schema']=='operium.historical-source-only/v1'
+    (release/'test-release.log').write_text('unique receipt')
+    reject(lambda:m.qualify(base,repos,rev,set()),'Unexpected historical release entries')
+    (release/'test-release.log').unlink()
+    reject(lambda:m.qualify(base,repos,rev,{rev}),'Referenced')
+    m.BASE=base;m.REPOS=repos;m.RECEIPTS=root/'receipts';m.RECEIPTS.mkdir()
+    m.live_refs=lambda:set();m.health=lambda:{'fixture':True}
+    plan=m.canonical(m.plan([rev],[]));result=m.apply(plan,m.digest(plan))
+    assert result['removed']==1 and not release.exists() and (shared/'keep').exists()
+print('MCP_HISTORICAL_SOURCE_ONLY_GC_TEST_PASS')
+
+# ONA uses the same source-only proof and removal engine with a separate
+# target, schema and receipt prefix. Its shared dependency is preserved.
+with tempfile.TemporaryDirectory(prefix='ona-gc-fixture-') as td:
+    root=Path(td);base=root/'releases';base.mkdir();repos=root/'repos';repos.mkdir()
+    app=repos/'operium';app.mkdir();git(app,'init','-b','main')
+    (app/'package-lock.json').write_text('{"lockfileVersion":3}\n')
+    (app/'source.txt').write_text('published ONA source')
+    git(app,'add','.');git(app,'-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-m','ONA')
+    rev=git(app,'rev-parse','HEAD');git(app,'update-ref','refs/remotes/origin/main',rev)
+    release=base/rev;release.mkdir();dest=release/'operium';dest.mkdir()
+    for name in ('source.txt','package-lock.json'):(dest/name).write_bytes((app/name).read_bytes())
+    (dest/'REVISION').write_text(rev+'\n')
+    shared=root/'shared';shared.mkdir()
+    for name in ('cogentia','inseme'):
+        q=shared/name;q.mkdir();(q/'REVISION').write_text('a'*40+'\n')
+        (release/name).symlink_to(q)
+    (dest/'node_modules').symlink_to(shared)
+    manifest={'operium':rev,'cogentia':'a'*40,'inseme':'a'*40,'node':'v26.13.1',
+              'package_lock_sha256':m.digest((app/'package-lock.json').read_bytes())}
+    (release/'release-manifest.json').write_text(json.dumps(manifest))
+    m.TARGET='operium-node-agent'
+    assert m.qualify(base,repos,rev,set())['manifest']==manifest
+    reject(lambda:m.qualify(base,repos,rev,{rev}),'Referenced')
+    ref=root/'active-ref';ref.symlink_to(dest);assert rev in m.incoming(base,[root]);ref.unlink()
+    (dest/'source.txt').write_text('unique');reject(lambda:m.qualify(base,repos,rev,set()),'Source differs')
+    (dest/'source.txt').write_bytes((app/'source.txt').read_bytes())
+    m.BASE=base;m.REPOS=repos;m.RECEIPTS=root/'receipts';m.RECEIPTS.mkdir()
+    m.live_refs=lambda:set();m.health=lambda:{'fixture':True}
+    plan=m.canonical(m.plan([rev],[]));result=m.apply(plan,m.digest(plan))
+    assert result['removed']==1 and not release.exists() and shared.exists()
+    assert Path(result['receipt']).name.startswith('ona-self-gc-')
+    m.TARGET='mcp-cogentia'
+print('ONA_THIN_RELEASE_GC_TEST_PASS')

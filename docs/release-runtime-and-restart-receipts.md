@@ -155,3 +155,30 @@ independent owner maintenance must not run concurrently with collection.
 The protected broker's result remains separate from the deployment
 result. A failed collector may have removed some qualified copies;
 inspect its journal rather than infer zero effects from an exit code.
+
+### Historical MCP and ONA source-release lifecycle — 12 December
+
+The same collector recognizes the narrow historical MCP layout without a
+manifest when its only contents are exact published sources and borrowed
+dependencies. It refuses extra evidence, activation scripts, local data and
+owned dependency trees. No historical manifest is manufactured on disk.
+
+ONA's thin releases have a separate target, plan schema, request namespace
+and receipt prefix. Its existing protected owner policy must explicitly
+enable collection; MCP permission never grants ONA collection. Both targets
+use the same deployment lock and ordinary lifecycle flock. The existing MCP
+convergence job can ask for ONA collection when MCP's scan is already
+complete, at most one actual collection per tick. No self-restart or new
+scheduler. The completed-scan cache expires after ten minutes, on a collector
+code hash change, or when an ONA retirement exposes MCP dependencies.
+
+For independent ONA deployment use the canonical checkout command
+`node scripts/ops/mainline-convergence.js --deploy-ona`. It holds the same
+flock during preparation and the existing broker deployment. It reuses the
+running dependency installation only if the package and lock are unchanged,
+checks exact source bytes before dispatch, and verifies the active runtime
+directory and broker receipt. It is not executed inside ONA's own job.
+Do not run older independent preparation scripts concurrently with collection.
+Owned dependency trees, unique historical evidence and other unknown layouts
+remain unqualified. The separate ONA collection receipt is not yet a new
+NASA projection.

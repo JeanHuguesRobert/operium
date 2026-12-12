@@ -3,7 +3,7 @@ import {execFile,execFileSync} from 'node:child_process';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {pathToFileURL} from 'node:url';
-import {existsSync,readFileSync,realpathSync,mkdirSync,symlinkSync,writeFileSync,renameSync,mkdtempSync,rmSync,readdirSync,copyFileSync,openSync,closeSync,fstatSync,constants} from 'node:fs';
+import {existsSync,readFileSync,realpathSync,mkdirSync,symlinkSync,writeFileSync,renameSync,mkdtempSync,rmSync,readdirSync,copyFileSync,openSync,closeSync,fstatSync,statSync,constants} from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 const base='/srv/cogentia/releases/mcp-cogentia';
@@ -200,16 +200,72 @@ function reconcileMcpLocked(){
   return {ok:receipt.ok===true&&actual.active===desired,desired,active:actual.active,state:receipt.state,
     revisions:prepared.revisions,error:receipt.error||null,receipt:receipt.request_id||'ona-mcp-'+desired};
 }
-async function collectRetiredReleases(active){
- const state='/srv/cogentia/state/maintenance/mcp-gc-latest.json';
+// Independent CLI caller only: do not restart the currently executing ONA
+// scheduler from inside its own job. Both services share lifecycle exclusion.
+export function reconcileOna(){
+ return withReleaseLifecycleLock(()=>{
+  if(process.platform!=='linux')throw Error('unsupported_node');
+  const root=path.join(path.dirname(base),'operium-node-agent');
+  const cwd=run('systemctl',['show','operium-node-agent.service','-p','WorkingDirectory','--value']);
+  const active=path.basename(path.dirname(cwd)),desired=remoteHead('operium','main');
+  if(!sha.test(active)||cwd!==path.join(root,active,'operium')||revision(cwd)!==active)throw Error('unexpected_ona_runtime');
+  if(active===desired){
+   const h=JSON.parse(run('curl',['-fsS','--max-time','5','http://127.0.0.1:8794/health']));
+   return {ok:h.ok===true&&h.node_id==='resource://fracta2',active,desired,state:'current'};
+  }
+  const mcp=activeApp(),inseme=realpathSync(path.join(mcp.cwd,'../inseme'));
+  const dest=path.join(root,desired),app=path.join(dest,'operium');
+  if(!existsSync(dest)){
+   const stage=mkdtempSync(path.join(root,'.convergence-'));
+   try{
+    archive('operium','main',desired,path.join(stage,'operium'));
+    const next=path.join(stage,'operium');
+    if(!sameFiles(cwd,next,['package.json','package-lock.json']))throw Error('ona_dependency_install_requires_qualification');
+    const deps=realpathSync(path.join(cwd,'node_modules'));
+    if(!revision(inseme))throw Error('ona_inseme_revision_unknown');
+    symlinkSync(deps,path.join(next,'node_modules'));
+    symlinkSync(realpathSync(mcp.cwd),path.join(stage,'cogentia'));
+    symlinkSync(inseme,path.join(stage,'inseme'));
+    writeFileSync(path.join(stage,'release-manifest.json'),JSON.stringify({
+     operium:desired,cogentia:mcp.active,inseme:revision(inseme),
+     package_lock_sha256:digest(readFileSync(path.join(next,'package-lock.json'))),node:process.version
+    })+'\n');
+    run(process.execPath,['--test','scripts/test-mainline-convergence.js','scripts/test-convergence-view.js'],{cwd:next,timeout:60000});
+    run(process.execPath,['scripts/test-nasa-portal.js'],{cwd:next,timeout:30000});
+    renameSync(stage,dest);
+   }catch(e){rmSync(stage,{recursive:true,force:true});throw e;}
+  }
+  // Existing release must also pass the exact source-only qualifier.
+  run('/usr/bin/python3',['-B',path.join(repos,'operium/scripts/ops/mcp-release-gc.py'),'--target','operium-node-agent','--revision',desired],{timeout:60000});
+  if(revision(app)!==desired||remoteHead('operium','main')!==desired)throw Error('ona_mainline_advanced');
+  let receipt;
+  try{receipt=JSON.parse(run(process.execPath,['scripts/super/service-deploy-client.mjs','operium-node-agent.service',desired,'ona-mainline-'+desired],{cwd:mcp.cwd,timeout:150000}));}
+  catch(e){try{receipt=JSON.parse(String(e.stdout||''));}catch{throw Error('ona_deployment_outcome_unknown');}}
+  const actual=run('systemctl',['show','operium-node-agent.service','-p','WorkingDirectory','--value']);
+  return {ok:receipt.ok===true&&actual===app,desired,active:path.basename(path.dirname(actual)),state:receipt.state,receipt:receipt.request_id||null,error:receipt.error||null};
+ });
+}
+const gcDir='/srv/cogentia/state/maintenance';
+export function collectionCacheCurrent(cached,{active,collectorSha,ageMs,otherScanNewer=false}){
+ return cached?.active===active&&cached.ok===true&&cached.complete===true&&
+  cached.collector_sha256===collectorSha&&ageMs>=0&&ageMs<=600000&&!otherScanNewer;
+}
+async function collectRetiredReleases(active,{ona=false,mcpActive=active}={}){
+ const state=path.join(gcDir,ona?'ona-self-gc-latest.json':'mcp-gc-latest.json');
+ const other=path.join(gcDir,'ona-self-gc-latest.json');
  try{
   const cached=JSON.parse(readFileSync(state,'utf8'));
-  if(cached.active===active&&cached.ok===true&&cached.complete===true)return {...cached,state:'already_observed'};
+  const mtime=statSync(state).mtimeMs;
+  const collectorSha=digest(readFileSync(path.join(repos,'operium/scripts/ops/mcp-release-gc.py')));
+  const otherScanNewer=!ona&&existsSync(other)&&statSync(other).mtimeMs>mtime&&
+   JSON.parse(readFileSync(other,'utf8')).removed>0;
+  if(collectionCacheCurrent(cached,{active,collectorSha,ageMs:Date.now()-mtime,otherScanNewer}))
+   return {...cached,state:'already_observed'};
  }catch{}
  try{
-  const {sendIssuerRequest}=await import(pathToFileURL(path.join(base,active,'cogentia/scripts/super/principal-issuer-client.mjs')).href);
-  const request_id='ona-gc-'+active+'-'+Date.now();
-  const result=await sendIssuerRequest({op:'service.collect',service:'mcp-cogentia.service',request_id},{timeout_ms:145000});
+  const {sendIssuerRequest}=await import(pathToFileURL(path.join(base,mcpActive,'cogentia/scripts/super/principal-issuer-client.mjs')).href);
+  const request_id=(ona?'ona-self-gc-':'ona-gc-')+active+'-'+Date.now();
+  const result=await sendIssuerRequest({op:'service.collect',service:ona?'operium-node-agent.service':'mcp-cogentia.service',request_id},{timeout_ms:145000});
   return {state:result.state||'blocked',ok:result.ok===true,removed:result.removed??null,
    reclaimed_bytes:result.reclaimed_bytes??null,complete:result.complete===true,
    receipt:result.receipt||null,error:result.error||null};
@@ -225,7 +281,16 @@ export function convergenceException(error){
 async function workerResult(){
   try{
    const detail=reconcileMcp();
-   if(detail.ok)detail.collection=await collectRetiredReleases(detail.active);
+   if(detail.ok){
+    detail.collection=await collectRetiredReleases(detail.active);
+    // At most one actual collection per tick. ONA does not replace or
+    // restart itself; it only requests retirement of its unused copies.
+    if(detail.collection.state==='already_observed'){
+     const cwd=run('systemctl',['show','operium-node-agent.service','-p','WorkingDirectory','--value']);
+     const match=cwd.match(/^\/srv\/cogentia\/releases\/operium-node-agent\/([a-f0-9]{40})\/operium$/);
+     if(match)detail.ona_collection=await collectRetiredReleases(match[1],{ona:true,mcpActive:detail.active});
+    }
+   }
    return {ok:detail.ok,exitCode:detail.ok?0:1,error:detail.ok?null:detail.error||'convergence_failed',detail};
   }catch(e){return convergenceException(e);}
 }
@@ -233,4 +298,11 @@ export async function runScheduledHeartbeat(){
   try{const {stdout}=await promisify(execFile)(process.execPath,[fileURLToPath(import.meta.url)],{env:workerEnv(),timeout:420000,maxBuffer:1024*1024});return JSON.parse(stdout);}
   catch(e){try{return JSON.parse(String(e.stdout||''));}catch{return {ok:false,exitCode:1,error:'convergence_worker_interrupted'};}}
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){const r=await workerResult();console.log(JSON.stringify(r));process.exitCode=r.ok?0:1;}
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+ const args=process.argv.slice(2);
+ if(args.length===1&&args[0]==='--deploy-ona'){
+  try{const r=reconcileOna();console.log(JSON.stringify(r));process.exitCode=r.ok?0:1;}
+  catch(e){console.error(JSON.stringify({ok:false,error:String(e.message).split('\n')[0]}));process.exitCode=1;}
+ }else if(!args.length){const r=await workerResult();console.log(JSON.stringify(r));process.exitCode=r.ok?0:1;}
+ else{console.error('unsupported arguments');process.exitCode=1;}
+}
