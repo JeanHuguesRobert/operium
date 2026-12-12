@@ -269,14 +269,14 @@ async function collectRetiredReleases(active,{ona=false,mcpActive=active}={}){
   if(collectionCacheCurrent(cached,{active,collectorSha,ageMs:Date.now()-mtime,otherScanNewer}))
    return {...cached,state:'already_observed'};
  }catch{}
+ const request_id=(ona?'ona-self-gc-':'ona-gc-')+active+'-'+Date.now();
  try{
   const {sendIssuerRequest}=await import(pathToFileURL(path.join(base,mcpActive,'cogentia/scripts/super/principal-issuer-client.mjs')).href);
-  const request_id=(ona?'ona-self-gc-':'ona-gc-')+active+'-'+Date.now();
   const result=await sendIssuerRequest({op:'service.collect',service:ona?'operium-node-agent.service':'mcp-cogentia.service',request_id},{timeout_ms:145000});
-  return {state:result.state||'blocked',ok:result.ok===true,removed:result.removed??null,
+  return {request_id,state:result.state||'blocked',ok:result.ok===true,removed:result.removed??null,
    reclaimed_bytes:result.reclaimed_bytes??null,complete:result.complete===true,
    receipt:result.receipt||null,error:result.error||null};
- }catch(e){return {ok:false,state:'observation_failed',error:String(e.message).split('\n')[0].slice(0,200)};}
+ }catch(e){return {request_id,ok:false,state:'observation_failed',error:String(e.message).split('\n')[0].slice(0,200)};}
 }
 // A nonblocking owner-local flock collision is an observation of contention,
  // not evidence of failure or convergence. Other errors remain failures.
