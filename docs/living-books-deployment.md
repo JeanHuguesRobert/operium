@@ -72,7 +72,9 @@ The authoritative DNS records are hosted on Cloudflare with proxy mode disabled 
 
 ### Historical zone `lepp.fr` — abandoned (2026-11-13)
 
-The records below document the former deployment and must not be treated as current DNS or a target to restore. The Principal has abandoned `lepp.fr`. **LePP / U Pertitellu** has a different intended public site at `lepp.baronsmariani.org` (under the `baronsmariani.org` Cloudflare zone), owned by [Inseme #59](https://github.com/JeanHuguesRobert/inseme/issues/59); DNS, TLS and application availability for that host were *not* verified on 2026-11-13. **Capable** stays at `capable.acorsica.org`; do not substitute the LePP host for Capable. A web hostname change does not imply moving the historic `@lepp.fr` mail aliases to a new subdomain.
+The records below document the former deployment and must not be treated as current DNS or a target to restore. The Principal has abandoned `lepp.fr`. **LePP / U Pertitellu** had a different intended public site at `lepp.baronsmariani.org` (under the `baronsmariani.org` Cloudflare zone), owned by [Inseme #59](https://github.com/JeanHuguesRobert/inseme/issues/59); DNS, TLS and application availability for that host were *not* verified on 2026-11-13. **Capable** stays at `capable.acorsica.org`; do not substitute the LePP host for Capable. A web hostname change does not imply moving the historic `@lepp.fr` mail aliases to a new subdomain.
+
+**2026-12-12 — Principal decision:** reserve `lepp.baronsmariani.org` for the distinct national instance. The historical civic instance of Corte keeps its UUID and moves to `pertitellu.baronsmariani.org`; Corsica2038 remains the territorial incarnation at `2038.baronsmariani.org`. See [Inseme #59](https://github.com/JeanHuguesRobert/inseme/issues/59) and [the instance map](https://github.com/JeanHuguesRobert/inseme/blob/main/research/instance_map.md). The national host is not provisioned by this change. Pertitellu DNS and static documentary origin are separate effects; verify both before claiming availability.
 
 ```text
 Type   Name       Target                    Proxy Status   TTL
