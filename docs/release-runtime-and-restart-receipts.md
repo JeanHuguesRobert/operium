@@ -120,3 +120,38 @@ not completion. ONA's existing journal persists the detail; use it for
 NASA/work projections rather than introducing a new convergence database.
 This first generic registration does not itself install files, enroll
 a live extension, close COP work, or prove that a browser is current.
+
+## Source-only release lifecycle — 12 December 2026
+
+Operium #82 and #87 use the existing MCP convergence job, not a second
+scheduler. Preparation and deployment hold the owner-local
+`state/maintenance/mcp-release-lifecycle.lock` flock. After successful
+convergence the worker requests the fixed broker operation
+`service.collect` for the observed active revision. The broker requires
+the MCP owner policy's explicit `collection_enabled: true`, holds the
+same protected `service-deploy-receipts/active.lock` used for deployment,
+and runs the fixed collector under ubuntu, without capabilities or root
+code execution from the checkout. The collector takes the ordinary flock
+nonblocking: a concurrent preparation causes a retry, never deadlock.
+The broker lends a read-only descriptor of its protected lock.
+
+The collector accepts only source-only legacy/v2 layouts whose source
+bytes match published Git objects, and checks dependency identities and
+the v2 application lock. All incoming links from surviving releases,
+the effective service roots, visible process references, the published
+desired revision and local HEAD protect their targets. A stale
+preparation stage blocks collection. Unknown layouts, unique files and
+directories containing their own dependency installations are retained.
+At most 16 qualified leaves are removed per pass, with fsynced intent
+and result receipts and health checks before and after. A complete scan
+with no qualified leaves is cached for the active revision; a removal
+requires another scan because it can expose a new leaf.
+
+The ordinary CLI is read-only except when invoked with the protected
+lock descriptor. The root service policy is installed by the node owner;
+the local convergence job cannot grant it. Existing manual preparers
+must use the canonical lock-aware implementation; old scripts and
+independent owner maintenance must not run concurrently with collection.
+The protected broker's result remains separate from the deployment
+result. A failed collector may have removed some qualified copies;
+inspect its journal rather than infer zero effects from an exit code.

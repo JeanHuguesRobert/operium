@@ -61,3 +61,17 @@ test('declared convergence targets are platform-neutral and node-local',()=>{
  }
  assert.throws(()=>resolveNodeJobs({catalogueNode:{...node,mainline_convergence:{enabled:true,targets:[targets[0],targets[0]]}},hostname:'thinkpad',env:{}}),/duplicate_mainline_convergence_target/);
 });
+
+import {withReleaseLifecycleLock} from './ops/mainline-convergence.js';
+import {spawnSync} from 'node:child_process';
+test('lifecycle lock is exclusive across processes and released after return or error', {skip:process.platform!=='linux'},()=>{
+ const d=mkdtempSync(join(tmpdir(),'ona-lifecycle-')),file=join(d,'lifecycle.lock');
+ try{
+  const probe=()=>spawnSync('/usr/bin/flock',['-n',file,'/bin/true']).status;
+  assert.equal(probe(),0);
+  withReleaseLifecycleLock(()=>assert.equal(probe(),1),{file});
+  assert.equal(probe(),0);
+  assert.throws(()=>withReleaseLifecycleLock(()=>{throw Error('fixture')},{file}),/fixture/);
+  assert.equal(probe(),0);
+ }finally{rmSync(d,{recursive:true,force:true});}
+});

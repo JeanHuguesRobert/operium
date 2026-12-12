@@ -3,7 +3,7 @@ import {execFile,execFileSync} from 'node:child_process';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {pathToFileURL} from 'node:url';
-import {existsSync,readFileSync,realpathSync,mkdirSync,symlinkSync,writeFileSync,renameSync,mkdtempSync,rmSync,readdirSync,copyFileSync} from 'node:fs';
+import {existsSync,readFileSync,realpathSync,mkdirSync,symlinkSync,writeFileSync,renameSync,mkdtempSync,rmSync,readdirSync,copyFileSync,openSync,closeSync,fstatSync,constants} from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 const base='/srv/cogentia/releases/mcp-cogentia';
@@ -117,7 +117,23 @@ function activeApp(){
   if(!sha.test(active)||cwd!==path.join(base,active,'cogentia')||revision(cwd)!==active)throw Error('unexpected_runtime');
   return {cwd,active};
 }
-export function prepareMcpRelease(desired,{localApp=false}={}){
+const lifecycleLock='/srv/cogentia/state/maintenance/mcp-release-lifecycle.lock';
+// Hold an advisory flock on the inherited open-file description. Unlike a
+// pid file it is released automatically on process exit. Never unlink it.
+export function withReleaseLifecycleLock(fn,{file=lifecycleLock}={}){
+ const fd=openSync(file,constants.O_CREAT|constants.O_RDWR|constants.O_NOFOLLOW,0o600);
+ try{
+  const st=fstatSync(fd);
+  if(!st.isFile()||st.uid!==process.getuid()||st.nlink!==1)throw Error('unexpected_release_lifecycle_lock');
+  try{execFileSync('/usr/bin/flock',['-n','3'],{stdio:['ignore','ignore','pipe',fd],timeout:2000});}
+  catch(e){if(e.status===1)throw Error('release_lifecycle_busy');throw e;}
+  return fn();
+ }finally{closeSync(fd);}
+}
+export function prepareMcpRelease(desired,options={}){
+ return withReleaseLifecycleLock(()=>prepareMcpReleaseLocked(desired,options));
+}
+function prepareMcpReleaseLocked(desired,{localApp=false}={}){
   if(!sha.test(desired))throw Error('invalid_revision');
   const {cwd,active}=activeApp();
   // Local preparation is explicitly non-deploying. This allows staging
@@ -167,10 +183,11 @@ export function prepareMcpRelease(desired,{localApp=false}={}){
   verifyRelease(dest,desired,lock);
   return {ok:true,desired,active,app,revisions:lock.revisions,state:'prepared'};
 }
-export function reconcileMcp(){
+export function reconcileMcp(){return withReleaseLifecycleLock(reconcileMcpLocked);}
+function reconcileMcpLocked(){
   if(process.platform!=='linux')throw Error('unsupported_node');
   const {active}=activeApp(),desired=remoteHead('cogentia','main');
-  const prepared=prepareMcpRelease(desired);
+  const prepared=prepareMcpReleaseLocked(desired);
   if(convergenceDecision(desired,active)==='current'){
     const health=JSON.parse(run('curl',['-fsS','--max-time','5','http://127.0.0.1:8791/health']));
     return {ok:health.ok===true,desired,active,state:'current',health:health.ok===true,revisions:prepared.revisions};
@@ -183,12 +200,30 @@ export function reconcileMcp(){
   return {ok:receipt.ok===true&&actual.active===desired,desired,active:actual.active,state:receipt.state,
     revisions:prepared.revisions,error:receipt.error||null,receipt:receipt.request_id||'ona-mcp-'+desired};
 }
-function workerResult(){
-  try{const detail=reconcileMcp();return {ok:detail.ok,exitCode:detail.ok?0:1,error:detail.ok?null:detail.error||'convergence_failed',detail};}
-  catch(e){return {ok:false,exitCode:1,error:'convergence_failed',detail:String(e.message).split('\n')[0].slice(0,500)};}
+async function collectRetiredReleases(active){
+ const state='/srv/cogentia/state/maintenance/mcp-gc-latest.json';
+ try{
+  const cached=JSON.parse(readFileSync(state,'utf8'));
+  if(cached.active===active&&cached.ok===true&&cached.complete===true)return {...cached,state:'already_observed'};
+ }catch{}
+ try{
+  const {sendIssuerRequest}=await import(pathToFileURL(path.join(base,active,'cogentia/scripts/super/principal-issuer-client.mjs')).href);
+  const request_id='ona-gc-'+active+'-'+Date.now();
+  const result=await sendIssuerRequest({op:'service.collect',service:'mcp-cogentia.service',request_id},{timeout_ms:145000});
+  return {state:result.state||'blocked',ok:result.ok===true,removed:result.removed??null,
+   reclaimed_bytes:result.reclaimed_bytes??null,complete:result.complete===true,
+   receipt:result.receipt||null,error:result.error||null};
+ }catch(e){return {ok:false,state:'observation_failed',error:String(e.message).split('\n')[0].slice(0,200)};}
+}
+async function workerResult(){
+  try{
+   const detail=reconcileMcp();
+   if(detail.ok)detail.collection=await collectRetiredReleases(detail.active);
+   return {ok:detail.ok,exitCode:detail.ok?0:1,error:detail.ok?null:detail.error||'convergence_failed',detail};
+  }catch(e){return {ok:false,exitCode:1,error:'convergence_failed',detail:String(e.message).split('\n')[0].slice(0,500)};}
 }
 export async function runScheduledHeartbeat(){
   try{const {stdout}=await promisify(execFile)(process.execPath,[fileURLToPath(import.meta.url)],{env:workerEnv(),timeout:420000,maxBuffer:1024*1024});return JSON.parse(stdout);}
   catch(e){try{return JSON.parse(String(e.stdout||''));}catch{return {ok:false,exitCode:1,error:'convergence_worker_interrupted'};}}
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){const r=workerResult();console.log(JSON.stringify(r));process.exitCode=r.ok?0:1;}
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){const r=await workerResult();console.log(JSON.stringify(r));process.exitCode=r.ok?0:1;}
