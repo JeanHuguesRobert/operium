@@ -455,3 +455,10 @@ HTTP 200 with appropriate content types. TLS certificate SAN matches
 and Museum sites independently returned HTTP 200. No frozen edition
 was created. This closes the initial public-site deployment checkpoint
 of Barons-Mariani #28, not the research programme itself.
+
+### 2026-12-12 — U Pertitellu documentary bootstrap (Inseme #59)
+
+- Intended host: `pertitellu.baronsmariani.org`; not the national `lepp.baronsmariani.org`. Historical instance identity unchanged; no registry write.
+- DNS_VERIFIED: Cloudflare DNS-only CNAME to `fracta.fractavolta.com`, automatic TTL, record ID `f66a668a65f81e8c2087251f6803009e`. Governed ThinkPad process trace `hct_b468b17a-4bcc-475d-8000-621001c8a728`, JHN v10 verified mission and settled accounting. Read-after-create confirmed existing exact record. Both authoritative nameservers and public resolvers 1.1.1.1 / 8.8.8.8 independently returned the intended CNAME.
+- Source: Inseme `e2b6cbf9d4296f04bbddd40182e03eb09a2a60f5`; CI run 48966321610 success. Documentary-only build: one inert HTML page with 41 pinned municipal PDF references and four historical documentary links; no SPA or database export. SHA-256 `b7f4aca69a8ecf1a4d189bc4ee5a9c7c68df054956dbb92176b170dc05ea1f80`.
+- PREPARED_NOT_ACTIVATED: Fracta2 `/tmp/pertitellu-publication.Hp8QSTpy`; composed Caddy syntax checked via adapt; owner script bash syntax checked and input manifest verified. Owner script SHA-256 `7aa2f820a1a49a1ad0e8e07355b2b5923ca6539c5cb954d1710e160e27767128`. It refuses conflicting existing releases/routes and installs only the documentary release and two dedicated vhosts. Privileged activation remains with the owner, then verify HTTPS exact bytes, health backend_ready:false, API 503, hidden SPA assets 404, HTTP redirect and neighboring hosts. No live Caddy changes or Supabase mutations at this checkpoint.
