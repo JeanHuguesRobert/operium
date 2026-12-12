@@ -7,6 +7,13 @@ const open=event(now-300000,'[connection] open');
 const ack=event(now-1000,'{}',{ok:true,reason:'server_ack',latency_ms:52});
 assert.equal(classifyWhatsappHealth(open,ack,now).state,'connected');
 assert.equal(classifyWhatsappHealth(open,null,now).state,'unverified');
+const adaptiveOpen=event(now-2000000,'[connection] open');
+for (const interval of [90000,300000,900000]) {
+ const report={...ack.body,next_report_ms:interval};
+ assert.equal(classifyWhatsappHealth(adaptiveOpen,event(now-interval-60000,'{}',report),now).state,'connected');
+ assert.equal(classifyWhatsappHealth(adaptiveOpen,event(now-interval-66000,'{}',report),now).state,'unverified');
+}
+assert.equal(classifyWhatsappHealth(adaptiveOpen,event(now-200000,'{}',{...ack.body,next_report_ms:999999999}),now).state,'unverified');
 assert.equal(classifyWhatsappHealth(open,event(now-100000,'{}',ack.body),now).state,'unverified');
 assert.equal(classifyWhatsappHealth(event(now,'[connection] open'),ack,now).state,'unverified');
 assert.equal(classifyWhatsappHealth(event(now,'{}',{event:'whatsapp_pairing_required',status_code:401}),ack,now).state,'pairing_required');
