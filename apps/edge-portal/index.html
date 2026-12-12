@@ -343,6 +343,13 @@
     nodes.forEach(function(n){
       var items=n.convergence && n.convergence.items;
       if(!Array.isArray(items))return;
+      var gc=n.convergence.collection;
+      if(gc){
+        var mib=function(b){return Number.isSafeInteger(b)?(b/1048576).toFixed(1)+' MiB':'?';};
+        rows.push('<div class="dns-row"><strong>'+esc(n.host+' · MCP release collection')+'</strong> · '+esc(gc.complete===true?'Complete':gc.state)+
+          '<div class="dns-meta">'+esc((gc.remaining??'?')+' retained · '+(gc.unqualified??'?')+' unqualified · '+(gc.verified_removed??'?')+' verified removals · '+mib(gc.verified_reclaimed_bytes)+(gc.history_partial?' (partial history)':''))+'</div>'+
+          '<div class="dns-meta">'+esc('Last batch: '+(gc.last_batch_removed??'?')+' · '+mib(gc.last_batch_reclaimed_bytes)+' · '+(gc.last_batch_at||'?')+' · observed '+(gc.observed_at||'?'))+'</div></div>');
+      }
       items.forEach(function(c){
         var versions=c.desired_version ?
           [c.desired_version,c.installed_version,c.loaded_version].map(function(v){return v||"?"}).join(" → ") :

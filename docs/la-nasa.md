@@ -253,3 +253,22 @@ task's last run, running state and result against the owner receipt. A
 failure, running invocation or missing receipt is not a convergence proof.
 The MCP job projection likewise rejects an earlier receipt if the last
 scheduled run failed or has no matching event.
+
+### MCP release collection — 12 December
+
+The convergence view now contains a separate, optional collection projection
+on the enrolled Fracta2 node. Completion requires the latest successful
+worker observation and the local collector result to agree on the active
+revision. A new empty scan does not erase the previous verified batches.
+The view counts remaining release directories and aggregates the terminal
+verified receipts (at most the latest 128 files, at most 256 KiB each).
+Incomplete or unavailable history is explicitly identified. No raw plans,
+paths, errors or root policy contents cross the fleet boundary. Counts of
+unqualified releases are the collector's last observation, not an estimate
+that all remaining copies are expendable.
+
+An owner-local nonblocking flock collision is a deferred observation
+(`deferred_busy`), not a failed deployment or evidence of convergence.
+Protected broker ambiguity and other errors are still failures. Collection
+completion and application convergence remain independent. No new scheduler,
+authority or maintenance database.

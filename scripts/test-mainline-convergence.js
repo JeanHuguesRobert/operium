@@ -75,3 +75,11 @@ test('lifecycle lock is exclusive across processes and released after return or 
   assert.equal(probe(),0);
  }finally{rmSync(d,{recursive:true,force:true});}
 });
+
+import {convergenceException} from './ops/mainline-convergence.js';
+test('local lock contention is a deferred observation, not successful convergence or failure',()=>{
+ const result=convergenceException(Error('release_lifecycle_busy'));
+ assert.equal(result.ok,true);assert.equal(result.detail.state,'deferred_busy');assert.equal(result.detail.active,undefined);
+ assert.equal(convergenceException(Error('deployment_busy_or_reconciliation_required')).ok,false);
+ assert.equal(convergenceException(Error('unexpected_release_lifecycle_lock')).ok,false);
+});

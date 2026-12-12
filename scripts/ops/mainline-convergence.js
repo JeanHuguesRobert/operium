@@ -215,12 +215,19 @@ async function collectRetiredReleases(active){
    receipt:result.receipt||null,error:result.error||null};
  }catch(e){return {ok:false,state:'observation_failed',error:String(e.message).split('\n')[0].slice(0,200)};}
 }
+// A nonblocking owner-local flock collision is an observation of contention,
+ // not evidence of failure or convergence. Other errors remain failures.
+export function convergenceException(error){
+ const message=String(error?.message||error).split('\n')[0].slice(0,500);
+ if(message==='release_lifecycle_busy')return {ok:true,exitCode:0,error:null,detail:{ok:true,state:'deferred_busy',observed_at:new Date().toISOString()}};
+ return {ok:false,exitCode:1,error:'convergence_failed',detail:message};
+}
 async function workerResult(){
   try{
    const detail=reconcileMcp();
    if(detail.ok)detail.collection=await collectRetiredReleases(detail.active);
    return {ok:detail.ok,exitCode:detail.ok?0:1,error:detail.ok?null:detail.error||'convergence_failed',detail};
-  }catch(e){return {ok:false,exitCode:1,error:'convergence_failed',detail:String(e.message).split('\n')[0].slice(0,500)};}
+  }catch(e){return convergenceException(e);}
 }
 export async function runScheduledHeartbeat(){
   try{const {stdout}=await promisify(execFile)(process.execPath,[fileURLToPath(import.meta.url)],{env:workerEnv(),timeout:420000,maxBuffer:1024*1024});return JSON.parse(stdout);}

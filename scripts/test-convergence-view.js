@@ -57,3 +57,18 @@ test('Windows scheduler failure and missing receipt supersede previous success',
  assert.equal(correlateWindowsReceipt(detail,{last_run_at,result:0,running:true}).state,'run_in_progress');
  assert.equal(correlateWindowsReceipt(detail,{last_run_at:new Date(now).toISOString(),result:0}).state,'receipt_missing');
 });
+
+import {summarizeCollection,projectCollection} from '../lib/node-agent/convergence-view.js';
+test('collection completion separate from convergence, verified batch history retained after empty scan',()=>{
+ const active='b'.repeat(40),at=new Date(now-3000).toISOString();
+ const batch={event:'verified',removed:16,reclaimed_bytes:500,observed_at:at,health_after:{8765:true,8791:true,8794:true,8796:true}};
+ const base={latest:{active,ok:true,complete:true,unqualified:22},history:[batch,{event:'remove_intent',secret:'private'}],remaining:42,jobAt:at,jobDetail:{active,state:'current',collection:{ok:true,state:'already_observed',complete:true}}};
+ const p=summarizeCollection(base,now);
+ assert.equal(p.complete,true);assert.equal(p.verified_removed,16);assert.equal(p.last_batch_removed,16);assert.equal(p.history_partial,true);
+ assert.equal(p.remaining,42);assert.equal(p.unqualified,22);assert.equal(JSON.stringify(p).includes('private'),false);
+ assert.equal(projectCollection(p,now+700000).complete,null);
+ assert.equal(summarizeCollection({...base,jobDetail:{active:'c'.repeat(40),collection:{ok:true,state:'current',complete:true}}},now).complete,null);
+ const busy=summarizeCollection({...base,jobDetail:{state:'deferred_busy'}},now);
+ assert.equal(busy.state,'deferred_busy');assert.equal(busy.complete,null);assert.equal(busy.verified_removed,16);
+ assert.equal(projectConvergence({state:'deferred_busy',ok:true},{component:'mcp-cogentia',source:'ona-job-journal',observedAt:at,now}).converged,null);
+});
