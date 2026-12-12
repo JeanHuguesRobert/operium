@@ -667,6 +667,7 @@
   function probeLabel(p) {
     if (!p) return "—";
     if (p.skipped) return "skip";
+    if (p.probe_kind === "whatsapp" && p.result && p.result.state) return p.result.state;
     if (p.ok === true) {
       return p.latency_ms != null ? fmtMs(p.latency_ms) : "ok";
     }
