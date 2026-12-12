@@ -148,6 +148,11 @@ try {
     const liveObject = await fetchJson(`http://127.0.0.1:${port}/soma/object`, { headers });
     assert.equal(liveObject.body.id, "resource://fracta-test");
     assert.ok(liveObject.body.attributes["system.storage.pressure"]);
+    assert.ok(liveObject.body.attributes["system.homeostasis.pressure"]);
+    if (liveObject.body.attributes["system.memory.available"]) {
+      assert.equal(liveObject.body.attributes["system.memory.available"].unit, "byte");
+      assert.ok(liveObject.body.attributes["system.memory.available"].value >= 0);
+    }
     if (liveObject.body.attributes["system.storage.pressure"].value !== "unknown") {
       assert.ok(liveObject.body.attributes["system.storage.available"].value >= 0);
       assert.equal(liveObject.body.attributes["system.storage.used_percent"].unit, "percent");

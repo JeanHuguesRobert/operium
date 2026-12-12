@@ -548,6 +548,47 @@ This specification does not yet authorize autonomous remediation. The initial
 implementation provides the observation and action primitives from which
 carefully scoped homeostatic policies may later be composed.
 
+### 10.3 Fractal physiology and preservation of capability
+
+Homeostasis is the capability to preserve capabilities, not the maximization
+of utilization. The maintained subject may be a habitat, node, agent or
+cognitive process. The same local loop observes vital functions, judges
+viability under a mandate, acts proportionately, and verifies the outcome.
+Escalate across locality only when the local response is insufficient.
+SOMA is the observable body; ONA is a local regulator; NASA provides a fleet
+view; COP carries governed acts and evidence; the Corpus and Sleep Cycle
+preserve, consolidate and selectively cool cognitive memory. This is a
+functional analogy, not a claim that the network is a biological organism.
+
+This consolidates the existing [homeostasis of habitat](https://github.com/JeanHuguesRobert/barons-Mariani/blob/main/research/homeostasie_habitat.md),
+[capability regimes / allostasis](https://github.com/JeanHuguesRobert/FractaVolta/blob/main/research/capability_regimes.md),
+[FractaCognition](https://github.com/JeanHuguesRobert/cogentia/blob/main/research/fractacognition_principles.md),
+[Corpus Sleep Cycle](https://github.com/JeanHuguesRobert/cogentia/blob/main/research/memory_and_corpus_sleep_cycle.md),
+and [Lean Mode](https://github.com/JeanHuguesRobert/cogentia/blob/main/instructions/AGENTS.policy-execution.md#lean-mode--constrained-resource-allocation-principal-decision-2026-12-12).
+Homeostasis maintains viable functions; allostasis changes operating regime
+when the constraints change. Preserve interactive inference headroom before
+admitting preemptible batch work. Do not equate cooling with abandoning
+a function: the Principal's always-on inference browser is a vital capacity.
+
+First reality-driven slice (2026-12-12, [Operium #25](https://github.com/JeanHuguesRobert/operium/issues/25#issuecomment-7659001434)):
+a renderer consumed 2.55 GiB RSS, hosted browsers reached the 8 GiB
+MemoryHigh and IO full PSI exceeded 90%; CDP and local service probes timed
+out. Targeted owner recovery restored CDP and all four probes without a
+parent browser restart. The immediate implementation is observation only:
+Linux MemAvailable, memory/IO full PSI and optional hosted-browser slice
+memory/pressure, exposed in node status and SOMA, with transitions in the
+existing ONA journal at its existing probe cadence. Initial shadow policy:
+watch at 85% of MemoryHigh or 5% sustained full stall (60s PSI);
+urgent at 10% sustained stall; critical when the browser slice has both
+at least 95% of MemoryHigh and at least 10% sustained stall. These are
+provisional observations, not validated action thresholds, hysteresis or
+a new scheduler. Unknown telemetry does not authorize recovery.
+The next increments reuse existing local health timing and governed actions:
+protect known active work, prefer cooperative discard of verified idle
+tabs, qualify a bounded emergency renderer-only recovery with fresh
+identity checks and explicit mandate, and verify measured improvement.
+No automatic renderer termination or parent restart authority is introduced.
+
 ## 11. Identity, containment, and references
 
 SOMA identities SHOULD be stable, readable, and scoped. One candidate form is:

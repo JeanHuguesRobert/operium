@@ -166,6 +166,8 @@ try {
   assert.ok(Array.isArray(apiStatus.probes.items));
   assert.equal(typeof apiStatus.resources.storage.available, "boolean");
   assert.ok(apiStatus.resources.storage_trend.state);
+  assert.ok(apiStatus.resources.homeostasis.state);
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM event_log WHERE kind = 'ona.homeostasis_transition'").get().count, 1);
   assert.equal(db.prepare("SELECT COUNT(*) AS count FROM event_log WHERE kind = 'ona.storage_sample'").get().count,
     apiStatus.resources.storage.available ? 1 : 0);
 
