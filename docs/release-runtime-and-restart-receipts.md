@@ -182,3 +182,30 @@ Do not run older independent preparation scripts concurrently with collection.
 Owned dependency trees, unique historical evidence and other unknown layouts
 remain unqualified. The separate ONA collection receipt is not yet a new
 NASA projection.
+
+### Independent ONA npm runtime — 12 December
+
+The lock-aware ONA preparation path no longer borrows `node_modules` from
+an application release. It qualifies the current npm installation as a
+relocatable tree (regular file bytes, entry modes and relative internal
+symlinks), copies it once to the existing shared-runtime directory, and
+verifies the copy. Resource identity binds the package-lock digest,
+Node version, platform, architecture and full tree digest. Subsequent
+preparations reuse the exact verified resource. No mutation of the running
+release or of its dependency links. A Node or package-lock change requires
+a new qualified installation rather than an implicit substitution.
+
+The ONA collector can now retire an otherwise qualified, unreferenced
+historical release with its own npm tree if the entire tree is identical
+to this independently retained resource. The ordinary source comparison
+excludes only that specifically verified subtree. The exact resource
+identity is included in the removal plan, and recomputed at application.
+The existing broker permission, health checks, reference graph and
+lifecycle lock still apply.
+
+This qualification does not apply to pnpm trees: their workspace links
+can resolve outside node_modules and different locks need not describe the
+same installed graph. Most historical pnpm package files are already hard
+linked to the package store, so directory size is not reclaimable space.
+Shared-runtime resources themselves are retained pending a separate
+resource-lifecycle qualification when the last consumer disappears.

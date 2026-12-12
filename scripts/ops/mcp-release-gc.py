@@ -10,6 +10,8 @@ import hashlib
 import fcntl
 import json
 import os
+import platform
+import tempfile
 from pathlib import Path
 import re
 import shutil
@@ -21,6 +23,7 @@ from urllib.request import urlopen
 
 BASE = Path('/srv/cogentia/releases/mcp-cogentia')
 ONA_BASE = BASE.parent/'operium-node-agent'
+ONA_RUNTIME = BASE.parent/'shared-runtime'/'ona-npm'
 TARGET = 'mcp-cogentia'
 COLLECTOR_SHA256 = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 REPOS = Path('/srv/cogentia/repos')
@@ -54,7 +57,7 @@ def git(repo, *args):
                                    stderr=subprocess.DEVNULL,timeout=30)
 
 
-def archive_equal(repo, revision, directory, extras):
+def archive_equal(repo, revision, directory, extras, verified_tree=None):
     require(not directory.is_symlink() and directory.is_dir(), 'Invalid source root')
     expected = set()
     proc = subprocess.Popen(['git', '-C', str(repo), 'archive', revision],
@@ -88,6 +91,12 @@ def archive_equal(repo, revision, directory, extras):
         proc.stdout.close()
     actual = set()
     for root, dirs, files in os.walk(directory, followlinks=False):
+        if Path(root)==directory and verified_tree:
+            require(verified_tree in dirs and not (directory/verified_tree).is_symlink()
+                    and not any(x==verified_tree or x.startswith(verified_tree+'/') for x in expected),
+                    'Invalid verified dependency subtree')
+            dirs.remove(verified_tree)
+            actual.add(verified_tree)
         for name in dirs + files:
             p = Path(root) / name
             if p.is_symlink() or not p.is_dir():
@@ -162,7 +171,7 @@ def live_refs():
     return refs
 
 
-def verify_published_source(repos, name, revision, directory, extras):
+def verify_published_source(repos, name, revision, directory, extras, verified_tree=None):
     branch = 'origin/master' if name == 'Inox' else 'origin/main'
     require(isinstance(revision,str) and SHA.fullmatch(revision), 'Invalid source revision')
     marker = directory/'REVISION'
@@ -172,7 +181,7 @@ def verify_published_source(repos, name, revision, directory, extras):
                             revision,branch],stdout=subprocess.DEVNULL,
                            stderr=subprocess.DEVNULL).returncode == 0,
             'Source is not in published history')
-    archive_equal(repos/name,revision,directory,extras)
+    archive_equal(repos/name,revision,directory,extras,verified_tree)
 
 
 def qualify_historical(base,repos,rev,p):
@@ -201,6 +210,67 @@ def qualify_historical(base,repos,rev,p):
             'links':links}
 
 
+def dependency_tree_digest(root):
+    """Fingerprint a relocatable npm tree, including modes and internal links.
+    Never follow symlinks or accept workspace/external links."""
+    require(root.is_dir() and not root.is_symlink(),'Invalid dependency tree')
+    root=root.resolve()
+    result=hashlib.sha256()
+    for p in sorted(root.rglob('*')):
+        st=p.lstat()
+        entry={'path':str(p.relative_to(root)),'mode':st.st_mode}
+        if stat.S_ISLNK(st.st_mode):
+            link=os.readlink(p)
+            require(not os.path.isabs(link) and p.resolve(strict=True).is_relative_to(root),
+                    'Nonrelocatable dependency link')
+            entry['link']=link
+        elif stat.S_ISREG(st.st_mode):
+            with p.open('rb') as f:entry['sha256']=hashlib.file_digest(f,'sha256').hexdigest()
+        else:require(stat.S_ISDIR(st.st_mode),'Unsupported dependency entry')
+        result.update(canonical(entry))
+    return result.hexdigest()
+
+
+def ona_runtime_identity(app, modules, node):
+    require(isinstance(node,str) and re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+',node),'Invalid Node identity')
+    return {'schema':'operium.ona-npm-runtime/v1','lock_sha256':digest((app/'package-lock.json').read_bytes()),
+            'node':node,'platform':platform.system(),'machine':platform.machine(),
+            'tree_sha256':dependency_tree_digest(modules)}
+
+
+def verify_ona_runtime(root, identity):
+    dest=root/digest(canonical(identity))
+    require(root.is_dir() and not root.is_symlink() and dest.is_dir() and not dest.is_symlink(),
+            'Shared npm runtime unavailable')
+    require(set(p.name for p in dest.iterdir())=={'manifest.json','node_modules'},'Unexpected shared npm runtime')
+    manifest=dest/'manifest.json'
+    require(not manifest.is_symlink() and manifest.read_bytes()==canonical(identity),'Shared npm manifest differs')
+    require(dependency_tree_digest(dest/'node_modules')==identity['tree_sha256'],'Shared npm tree differs')
+    return dest/'node_modules'
+
+
+def prepare_ona_runtime(app,root,node):
+    modules=(app/'node_modules').resolve(strict=True)
+    identity=ona_runtime_identity(app,modules,node)
+    root.mkdir(exist_ok=True)
+    require(not root.is_symlink() and root.stat().st_uid==os.getuid(),'Invalid shared runtime root')
+    dest=root/digest(canonical(identity))
+    if not dest.exists() and not dest.is_symlink():
+        stage=Path(tempfile.mkdtemp(prefix='.ona-runtime-',dir=root))
+        try:
+            shutil.copytree(modules,stage/'node_modules',symlinks=True)
+            require(dependency_tree_digest(stage/'node_modules')==identity['tree_sha256'] and
+                    ona_runtime_identity(app,modules,node)==identity,'Shared npm copy differs')
+            (stage/'manifest.json').write_bytes(canonical(identity))
+            # The caller holds the ordinary lifecycle lock. Never overwrite
+            # an already published dependency resource.
+            require(not dest.exists() and not dest.is_symlink(),'Shared npm runtime appeared concurrently')
+            stage.rename(dest)
+        finally:
+            if stage.exists():shutil.rmtree(stage)
+    return verify_ona_runtime(root,identity)
+
+
 def qualify_ona(base,repos,rev,protected):
     require(SHA.fullmatch(rev) is not None and rev not in protected,'Referenced or invalid revision')
     p=base/rev
@@ -224,14 +294,26 @@ def qualify_ona(base,repos,rev,protected):
         links[name]=os.readlink(q)
     app=p/'operium'
     link=app/'node_modules'
-    require(link.is_symlink() and link.is_dir(),'Not a thin ONA release')
-    links['operium/node_modules']=os.readlink(link)
     require(digest((app/'package-lock.json').read_bytes())==m.get('package_lock_sha256'),
             'ONA dependency lock differs')
-    verify_published_source(repos,'operium',rev,app,{'REVISION','node_modules'})
+    owned_duplicate=None
+    if link.is_symlink() and link.is_dir():
+        links['operium/node_modules']=os.readlink(link)
+        if link.resolve().is_relative_to(ONA_RUNTIME):
+            identity=ona_runtime_identity(app,link.resolve(),m.get('node'))
+            require(verify_ona_runtime(ONA_RUNTIME,identity)==link.resolve(),'Shared npm target differs')
+    elif link.is_dir() and not link.is_symlink():
+        identity=ona_runtime_identity(app,link,m.get('node'))
+        replacement=verify_ona_runtime(ONA_RUNTIME,identity)
+        require(not replacement.is_relative_to(p),'Duplicate replacement belongs to retired release')
+        owned_duplicate={'identity':identity,'replacement':str(replacement)}
+    else:raise ValueError('Not a thin ONA release')
+    verify_published_source(repos,'operium',rev,app,{'REVISION','node_modules'},
+                            'node_modules' if owned_duplicate else None)
     st=p.stat()
     return {'revision':rev,'device':st.st_dev,'inode':st.st_ino,'mtime_ns':st.st_mtime_ns,
-            'manifest_sha256':digest(raw),'manifest':m,'links':links}
+            'manifest_sha256':digest(raw),'manifest':m,'links':links,
+            **({'owned_duplicate':owned_duplicate} if owned_duplicate else {})}
 
 
 def qualify(base, repos, rev, protected):
@@ -451,12 +533,24 @@ def main():
     a.add_argument('--collect-request')
     a.add_argument('--target',choices=('mcp-cogentia','operium-node-agent'),default='mcp-cogentia')
     a.add_argument('--inspect',action='store_true')
+    a.add_argument('--prepare-ona-runtime',action='store_true')
     args = a.parse_args()
     TARGET=args.target
     if TARGET=='operium-node-agent':BASE=ONA_BASE
     require(os.geteuid() != 0 and BASE.is_dir() and not BASE.is_symlink()
             and BASE.stat().st_uid == os.geteuid(), 'Run as ordinary release owner')
-    if args.inspect:
+    if args.prepare_ona_runtime:
+        require(TARGET=='operium-node-agent' and not args.inspect and not args.collect_request and
+                not args.revision and not args.pin and not args.apply_plan and not args.expected_sha256,
+                'Unexpected runtime preparation arguments')
+        cwd=Path(subprocess.check_output(['systemctl','show','operium-node-agent.service','-p','WorkingDirectory','--value'],text=True).strip())
+        require(cwd.parent.parent==ONA_BASE and SHA.fullmatch(cwd.parent.name) and cwd.name=='operium',
+                'Unexpected ONA execution root')
+        manifest=json.loads((cwd.parent/'release-manifest.json').read_bytes())
+        require(manifest.get('operium')==cwd.parent.name and manifest.get('package_lock_sha256')==
+                digest((cwd/'package-lock.json').read_bytes()),'Active ONA dependency identity differs')
+        print(str(prepare_ona_runtime(cwd,ONA_RUNTIME,manifest.get('node'))))
+    elif args.inspect:
         require(not args.collect_request and not args.revision and not args.pin and not args.apply_plan and not args.expected_sha256,'Unexpected inspection arguments')
         protected=current_pins()|live_refs()
         items=[]

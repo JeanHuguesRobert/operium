@@ -221,7 +221,14 @@ export function reconcileOna(){
     archive('operium','main',desired,path.join(stage,'operium'));
     const next=path.join(stage,'operium');
     if(!sameFiles(cwd,next,['package.json','package-lock.json']))throw Error('ona_dependency_install_requires_qualification');
-    const deps=realpathSync(path.join(cwd,'node_modules'));
+    // A standalone npm runtime is an independently identifiable resource,
+    // not a dependency on an obsolete application release.
+    const deps=run('/usr/bin/python3',['-B',path.join(repos,'operium/scripts/ops/mcp-release-gc.py'),
+     '--target','operium-node-agent','--prepare-ona-runtime'],{timeout:60000});
+    if(!/^\/srv\/cogentia\/releases\/shared-runtime\/ona-npm\/[a-f0-9]{64}\/node_modules$/.test(deps))
+     throw Error('unexpected_shared_npm_runtime');
+    if(JSON.parse(readFileSync(path.join(path.dirname(deps),'manifest.json'),'utf8')).node!==process.version)
+     throw Error('ona_node_runtime_changed');
     if(!revision(inseme))throw Error('ona_inseme_revision_unknown');
     symlinkSync(deps,path.join(next,'node_modules'));
     symlinkSync(realpathSync(mcp.cwd),path.join(stage,'cogentia'));
