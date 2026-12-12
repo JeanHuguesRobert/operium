@@ -203,3 +203,17 @@ with tempfile.TemporaryDirectory(prefix='ona-shared-runtime-') as td:
     assert result['removed']==1 and not release.exists() and resource.is_dir()
     assert (resource/'alias.js').read_text()=='export const value = 42;'
 print('ONA_SHARED_RUNTIME_GC_TEST_PASS')
+
+# A pre-deletion deadline is a clean deferral, not an interrupted removal.
+import time
+try:
+    with m.ScanBudget(0.02):
+        time.sleep(0.08)
+except m.ScanBudgetExhausted:
+    pass
+else:
+    raise AssertionError('scan deadline not enforced')
+with m.ScanBudget(0.02) as budget:
+    budget.finish()
+    time.sleep(0.04)
+print('PRE_DELETION_SCAN_BUDGET_TEST_PASS')

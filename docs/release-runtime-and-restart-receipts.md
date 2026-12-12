@@ -209,3 +209,14 @@ same installed graph. Most historical pnpm package files are already hard
 linked to the package store, so directory size is not reclaimable space.
 Shared-runtime resources themselves are retained pending a separate
 resource-lifecycle qualification when the last consumer disappears.
+
+### FBF: bounded pre-deletion scan
+
+The collector has a 65-second soft deadline covering qualification, final
+reference scan and pre-deletion health checks, leaving time before the
+broker's 125-second hard deadline. Exhaustion before a deletion journal
+returns a clean busy observation with zero removals and no completed cache.
+The soft timer is disarmed before any removal intent; batches contain at
+most four releases. The protected hard deadline still retains uncertainty
+if an actual removal is interrupted. This does not claim that every
+possible stalled filesystem operation can be safely auto-reconciled.

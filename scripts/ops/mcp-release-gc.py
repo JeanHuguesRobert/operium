@@ -15,6 +15,7 @@ import tempfile
 from pathlib import Path
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import tarfile
@@ -416,7 +417,32 @@ def plan(revisions, pins):
             'releases':[qualify(BASE, REPOS, rev, protected) for rev in revisions]}
 
 
-def apply(raw, expected):
+class ScanBudgetExhausted(Exception):
+    """Deadline before any deletion journal or deletion is initiated."""
+
+
+class ScanBudget:
+    def __init__(self, seconds=65):
+        self.seconds=seconds
+        self.armed=False
+    def __enter__(self):
+        self.previous=signal.signal(signal.SIGALRM,self.expired)
+        signal.setitimer(signal.ITIMER_REAL,self.seconds)
+        self.armed=True
+        return self
+    @staticmethod
+    def expired(signum,frame):
+        raise ScanBudgetExhausted('pre-deletion scan budget exhausted')
+    def finish(self):
+        if self.armed:
+            signal.setitimer(signal.ITIMER_REAL,0)
+            self.armed=False
+    def __exit__(self,*args):
+        self.finish()
+        signal.signal(signal.SIGALRM,self.previous)
+
+
+def apply(raw, expected, *, budget=None):
     require(digest(raw) == expected, 'Plan hash differs')
     p = json.loads(raw)
     require(p.get('schema') == plan_schema(), 'Invalid plan')
@@ -427,6 +453,10 @@ def apply(raw, expected):
     # or authority is minted by this unprivileged program.
     before = free_bytes(BASE)
     prehealth = health()
+    # All slow qualification and health probes are still read-only. Move the
+    # last reference scan before the journal so a deadline can defer cleanly.
+    require(not set(revisions) & live_refs(), 'A new reference appeared')
+    if budget is not None:budget.finish()
     path = RECEIPTS/(receipt_prefix()+time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())+'-'+str(os.getpid())+'.jsonl')
     with path.open('x') as out:
         def record(value):
@@ -435,9 +465,6 @@ def apply(raw, expected):
             os.fsync(out.fileno())
         record({'event':'plan','sha256':expected,'plan':p,
                 'free_before':before,'health_before':prehealth})
-        # Final fresh graph before deletion. Incoming edges from *any*
-        # surviving release count, not just the current service closure.
-        require(not set(revisions) & live_refs(), 'A new reference appeared')
         for r in p['releases']:
             target = BASE/r['revision']
             st = target.lstat()
@@ -491,24 +518,30 @@ def collect(request_id):
         # A previous interrupted preparation is not eligible.
         if any(BASE.glob('.convergence-*')) or any(BASE.glob('.prepare-*')):
             return {'ok':False,'state':'preparation_present','removed':0}
-        pins=current_pins()
-        protected=pins|live_refs()
-        eligible=[]
-        rejected=0
-        for p in sorted(BASE.iterdir()):
-            if not SHA.fullmatch(p.name) or p.name in protected:continue
-            try:eligible.append(qualify(BASE,REPOS,p.name,protected))
-            except (ValueError,OSError,subprocess.CalledProcessError):rejected+=1
-            if len(eligible)>=16:break
-        # Removing a leaf can expose another leaf. Stop only after a scan
-        # finds no qualified leaf, never merely because a batch is short.
-        complete=not eligible
-        if not eligible:result={'ok':True,'state':'current','removed':0,'unqualified':rejected}
-        else:
-            prepared={'schema':plan_schema(),'pins':sorted(pins),'releases':eligible}
-            raw=canonical(prepared)
-            require(current_pins()==pins,'Canonical desired revision advanced')
-            result={'ok':True,'state':'verified',**apply(raw,digest(raw)),'unqualified':rejected}
+        try:
+            with ScanBudget() as budget:
+                pins=current_pins()
+                protected=pins|live_refs()
+                eligible=[]
+                rejected=0
+                for p in sorted(BASE.iterdir()):
+                    if not SHA.fullmatch(p.name) or p.name in protected:continue
+                    try:eligible.append(qualify(BASE,REPOS,p.name,protected))
+                    except (ValueError,OSError,subprocess.CalledProcessError):rejected+=1
+                    if len(eligible)>=4:break
+                # Removing a leaf can expose another leaf. Stop only after a scan
+                # finds no qualified leaf, never merely because a batch is short.
+                complete=not eligible
+                if not eligible:result={'ok':True,'state':'current','removed':0,'unqualified':rejected}
+                else:
+                    prepared={'schema':plan_schema(),'pins':sorted(pins),'releases':eligible}
+                    raw=canonical(prepared)
+                    require(current_pins()==pins,'Canonical desired revision advanced')
+                    result={'ok':True,'state':'verified',**apply(raw,digest(raw),budget=budget),'unqualified':rejected}
+        except ScanBudgetExhausted:
+            # The protected broker already recognizes busy as a clean
+            # no-effect deferral. No cache claims a completed scan.
+            return {'ok':False,'state':'busy','removed':0,'reason':'scan_budget_exhausted'}
         # Only a completed scan for the exact active revision suppresses
         # subsequent scans. A full batch remains outstanding work.
         active=subprocess.check_output(['systemctl','show',TARGET+'.service','-p','WorkingDirectory','--value'],text=True).strip()
