@@ -5,7 +5,9 @@ const arg=n=>argv.includes(n)?argv[argv.indexOf(n)+1]:undefined;
 try{
  const plan=validateRestartPlan({ticket:arg("--ticket"),service:arg("--service"),
    expectedWorkingDirectory:arg("--expected-cwd"),healthUrl:arg("--health"),
-   receiptDir:arg("--receipt-dir")});
+   receiptDir:arg("--receipt-dir"),
+   expectedPid:arg("--expected-pid")===undefined?null:Number(arg("--expected-pid")),
+   observationMs:arg("--observation-ms")===undefined?15000:Number(arg("--observation-ms"))});
  if(!argv.includes("--apply")){
   console.log(JSON.stringify({plan,applied:false,
    hint:"Launch this worker with systemd-run as a separate unit, not from the service being restarted."},null,2));

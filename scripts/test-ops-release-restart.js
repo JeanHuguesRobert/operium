@@ -33,8 +33,9 @@ test("restart receipt survives lost initiating caller and forbids duplicate tick
  assert.equal(JSON.parse(await readFile(result.receipt)).observed_after.pid,22);
  await assert.rejects(()=>runManagedRestart(plan,{adapter,sleep:async()=>{}}),{code:"EEXIST"});
  assert.equal(restarted,1);
+ let elapsed=0;
  const broken=await runManagedRestart({...plan,ticket:"fixture_broken_2026"},{
- adapter:{...adapter,healthy:async()=>false,restart:()=>{restarted++;pid=23}},sleep:async()=>{}});
+ adapter:{...adapter,healthy:async()=>false,restart:()=>{restarted++;pid=23}},sleep:async ms=>{elapsed+=ms},clock:()=>elapsed});
  assert.equal(broken.state,"attention_required");
  assert.equal(JSON.parse(await readFile(broken.receipt)).error,"SERVICE_POSTCONDITION_FAILED");
 });
@@ -71,4 +72,18 @@ test("release-preflight CLI actually resolves and imports each module",async t=>
  await writeFile(module,"import 'not-a-real-runtime-dependency-xyz';\n");
  const fail=run();assert.equal(fail.status,1,fail.stderr);
  assert.equal(JSON.parse(fail.stdout).code,"RUNTIME_IMPORT_FAILED");
+});
+
+test("restart observation waits for delayed health and refuses stale incarnation",async t=>{
+ const dir=await mkdtemp(path.join(os.tmpdir(),"operium-restart-lifecycle-"));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const plan={ticket:"fixture_lifecycle_2026",service:"cogentia-contributive.service",expectedWorkingDirectory:dir,
+  healthUrl:"http://127.0.0.1:8879/3code/api/health",receiptDir:dir,expectedPid:21,observationMs:5000};
+ let pid=21,elapsed=0,restarts=0;
+ const adapter={active:()=>elapsed>=3000||restarts===0,cwd:()=>dir,pid:()=>pid,
+  restart:()=>{restarts++;pid=22},healthy:async()=>elapsed>=3500};
+ const result=await runManagedRestart(plan,{adapter,sleep:async ms=>{elapsed+=ms},clock:()=>elapsed});
+ assert.equal(result.state,"verified");assert.equal(result.observed_after.pid,22);assert.equal(elapsed,3500);
+ const stale=await runManagedRestart({...plan,ticket:"fixture_stale_2026"},{adapter,sleep:async()=>{},clock:()=>elapsed});
+ assert.equal(stale.state,"attention_required");assert.equal(stale.error,"SERVICE_INCARNATION_MISMATCH");
+ assert.equal(restarts,1);
 });
