@@ -91,6 +91,11 @@ main() {
     logger -t hosted-browser-health -- "user=$user_id result=invalid_display"
     return 64
   fi
+  # Same existing cadence; the separate, root-owned helper is optional.
+  if [[ -f /opt/operium/bin/renderer-homeostasis.py ]]; then
+    /usr/bin/timeout 12s /usr/bin/python3 -I -B /opt/operium/bin/renderer-homeostasis.py "$user_id" "$((9222 + display))" || \
+      logger -t hosted-browser-health -- "user=$user_id result=renderer_observation_interrupted"
+  fi
   check_health "$user_id" "$unit" "$((8443 + display))"
 }
 

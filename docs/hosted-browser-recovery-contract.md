@@ -254,3 +254,41 @@ remains a separate increment.
 Activation replaces the root-owned listener script only; no browser restart
 or service reload is necessary to apply it. Verify the installed digest
 and timer execution. The source change alone is not activation.
+
+
+## 2026-12-14 — opt-in renderer emergency reflex (Operium #25)
+
+Two owner-led recoveries provide the initial signature: disproportionate
+renderer RSS (2.55 and 3.16 GiB), D-state, browser slice near MemoryHigh,
+severe host memory and IO stalls, then recovery without a parent restart.
+The existing health timer can call a local bounded Python helper, without
+a new scheduler. A root-owned, non-writable workspace-specific policy file
+`/etc/operium/hosted-browser/<unix-user>.renderer-recovery` containing exactly
+`emergency-renderer-recovery-v1` and a newline is required for emergency
+action. Absence of enrollment permits observation only. Enrollment accepts
+the possibility of interrupting active work in tabs sharing the renderer
+when the entire node is severely impaired. No claim is made that RSS or
+D-state identifies an idle tab or proves a memory leak.
+
+Provisional gates: slice at least 95% of MemoryHigh; host full memory PSI
+avg10 >=20% and avg60 >=10%, host full IO avg10 >=50% and avg60 >=30%;
+slice full memory/IO avg10 >=20%/50%. A renderer in the exact active
+workspace cgroup, with matching Unix identity and Brave executable, must
+be in D-state, consume at least 2 GiB RSS and at least twice the runner-up
+renderer RSS. Two samples of the same process incarnation 20–120 seconds
+apart are required. The main service PID is excluded. The bounded action
+uses a pidfd and fresh identity/pressure/opt-in checks; record intent
+before dispatch. One attempt is latched until the renderer incarnation
+is absent, the parent incarnation is unchanged, CDP responds, all measured
+full PSI averages are below 5% and slice occupancy below 85%; at least
+five minutes must elapse before rearming. Missing recovery evidence
+leaves the latch closed. No automatic escalation to a parent restart.
+Record recovery separately from dispatch, and use ONA to observe the
+rest of the node. State is local, private, per workspace and per boot.
+The helper is bounded by the existing watchdog call, not by an extra
+timer. No process arguments, page contents or credentials are recorded.
+
+This is emergency containment, not cooperative inactive-tab discard.
+The latter requires an actual activity/lease model. Exact thresholds and
+effectiveness must be qualified from subsequent observations. Unit
+fixtures do not constitute an autonomous production recovery receipt.
