@@ -230,3 +230,27 @@ retry or change credentials in this continuation. The next action is to inspect
 the authorized credential provisioning path and deployed RFB process arguments,
 prepare a minimal credential correction, and obtain a fresh explicit mandate
 before any further production mutation. OP-BUG-010 and Cogentia #263 stay open.
+
+
+## 2026-12-12 — pressure-aware listener watchdog (Operium #25)
+
+The existing local watchdog restarted both the Principal and a dormant
+workspace after shared resource pressure produced HTTP timeouts. ONA had
+recorded browser critical pressure before the restarts. A local timeout is
+not sufficient evidence of a failed instance.
+
+The corrected watchdog retains the existing timer and instance-specific
+recovery route. Healthy listener responses return immediately. On failure,
+read full Linux memory/IO PSI at host scope and the hosted-browser slice
+when present. Defer recovery on 20% full stall averaged over 10s, 10% over
+60s, or unknown required observations. Otherwise repeat the listener probe
+after three seconds and recheck pressure immediately before any restart.
+Log typed deferral/transient recovery separately from confirmed local
+failure; the next existing timer tick observes the result. No new scheduler
+or renderer termination is introduced. This is a preventive reflex, not a
+cure for sustained saturation. Selective, workload-aware renderer recovery
+remains a separate increment.
+
+Activation replaces the root-owned listener script only; no browser restart
+or service reload is necessary to apply it. Verify the installed digest
+and timer execution. The source change alone is not activation.
