@@ -292,3 +292,15 @@ This is emergency containment, not cooperative inactive-tab discard.
 The latter requires an actual activity/lease model. Exact thresholds and
 effectiveness must be qualified from subsequent observations. Unit
 fixtures do not constitute an autonomous production recovery receipt.
+
+
+### First live qualification failure, 2026-12-14
+
+Owner confirmed enrollment and severe pressure, but zero recognized renderers.
+The actual Brave renderer cmdline was a single space-delimited title with
+one terminal NUL, rather than ordinary NUL-delimited argv. The executable
+device/inode, UID and cgroup matched. Recognize this exact observed Brave
+executable/renderer prefix without relaxing the independent identity gates.
+Report aggregate rejection reasons and largest recognized RSS/state during
+severe pressure with no eligible candidate; no arguments or content logged.
+This explains the missed intervention, not an actual autonomous recovery.

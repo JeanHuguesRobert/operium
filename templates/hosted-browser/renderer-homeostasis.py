@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Bounded local emergency recovery; no browser content or credentials."""
 import fcntl
+from collections import Counter
 import json
 import os
 from pathlib import Path
@@ -89,27 +90,47 @@ def cdp_healthy(port):
         return False
 
 
-def renderer(pid, uid, group):
+def renderer_role(raw):
+    # Linux normally exposes NUL-separated argv. Brave also rewrites its
+    # process title into one space-separated string followed by one NUL.
+    # Accept only the observed executable + exact role prefix in that form.
+    args = raw.split(b'\0')
+    if len(args)==2 and args[1]==b'':
+        prefix=os.fsencode(BRAVE)+b' --type=renderer'
+        if not (args[0]==prefix or args[0].startswith(prefix+b' ')):
+            return False
+        args=args[0].split(b' ')
+    roles=[a for a in args if a.startswith(b'--type=')]
+    return roles==[b'--type=renderer']
+
+
+def renderer(pid, uid, group, reasons=None):
+    def reject(reason):
+        if reasons is not None:
+            reasons[reason]+=1
+        return None
+
     p = Path('/proc')/str(pid)
     try:
         # Field 22, after the final closing parenthesis in /proc/PID/stat.
         fields = (p/'stat').read_text().rsplit(')',1)[1].split()
         status = dict(l.split(':',1) for l in (p/'status').read_text().splitlines() if ':' in l)
         if status['Uid'].split() != [str(uid)]*4:
-            return None
+            return reject('uid_mismatch')
         if (p/'cgroup').read_text().strip() != '0::'+group:
-            return None
+            return reject('cgroup_mismatch')
         if not os.path.samefile(p/'exe',BRAVE):
-            return None
-        args = (p/'cmdline').read_bytes().split(b'\0')
-        if args.count(b'--type=renderer') != 1:
-            return None
+            return reject('executable_mismatch')
+        if not renderer_role((p/'cmdline').read_bytes()):
+            return reject('role_unrecognized')
         rss = status['VmRSS'].split()
         if len(rss)!=2 or rss[1]!='kB':
-            return None
+            return reject('rss_invalid')
         return dict(pid=pid,start=int(fields[19]),rss=int(rss[0])*1024,state=fields[0])
-    except (FileNotFoundError, ProcessLookupError, PermissionError, KeyError, ValueError, IndexError, OSError):
-        return None
+    except (FileNotFoundError, ProcessLookupError):
+        return reject('process_disappeared')
+    except (PermissionError, KeyError, ValueError, IndexError, OSError):
+        return reject('identity_unavailable')
 
 
 def choose(renderers, parent):
@@ -204,7 +225,15 @@ def tick(user, port):
             ids={int(x) for x in (Path('/sys/fs/cgroup'+group)/'cgroup.procs').read_text().split()}
             if len(ids)>1024:
                 raise ValueError('process budget exceeded')
-            candidate=choose([r for pid in ids if (r:=renderer(pid,uid,group))],parent)
+            reasons=Counter()
+            renderers=[r for pid in ids if (r:=renderer(pid,uid,group,reasons))]
+            candidate=choose(renderers,parent)
+            if not candidate:
+                largest=max(renderers,key=lambda r:r['rss'],default=None)
+                emit(user,'renderer_recovery_no_candidate',process_count=len(ids),
+                     recognized=len(renderers),rejected=dict(reasons),
+                     largest_rss_bytes=largest['rss'] if largest else None,
+                     largest_state=largest['state'] if largest else None)
         now=time.monotonic()
         result,next_state=decide(state,p,candidate,parent,now)
         if state.get('phase')=='attempted':

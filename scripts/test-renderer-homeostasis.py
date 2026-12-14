@@ -24,6 +24,19 @@ class Policy(unittest.TestCase):
         self.assertFalse(m.severe(normal))
         self.assertFalse(m.severe(sample(.8)))
         self.assertFalse(m.severe(sample(.99,(0,38),(0,85))))
+    def test_renderer_role_native_and_brave_flattened(self):
+        nul=bytes([0])
+        exe=b'/opt/brave.com/brave/brave'
+        self.assertTrue(m.renderer_role(nul.join([exe,b'--type=renderer',b'--example=fixture',b''])))
+        self.assertTrue(m.renderer_role(exe+b' --type=renderer --example=fixture'+nul))
+        self.assertFalse(m.renderer_role(exe+b' --type=renderer-other'+nul))
+        self.assertFalse(m.renderer_role(exe+b' --type=gpu-process --type=renderer'+nul))
+        self.assertFalse(m.renderer_role(exe+b' --type=renderer --type=gpu-process'+nul))
+        self.assertFalse(m.renderer_role(b'/other/exe --type=renderer'+nul))
+        self.assertFalse(m.renderer_role(exe+b' --example=--type=renderer'+nul))
+        self.assertFalse(m.renderer_role(exe+b' --type=renderer'))
+        self.assertFalse(m.renderer_role(nul.join([exe,b'--type=gpu-process',b'--type=renderer',b''])))
+
     def test_candidate(self):
         r=proc()
         self.assertEqual(m.choose([r,proc(12,m.GIB)],99),r)
