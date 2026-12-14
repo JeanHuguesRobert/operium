@@ -43,10 +43,19 @@ def pressure():
                 slice_io=read_psi(SLICE/'io.pressure'))
 
 
+def pressure_gates(p):
+    # A saturated resource may be memory OR IO. Require corroboration in
+    # the browser slice for the same resource; host stalls alone are insufficient.
+    return dict(occupancy=p['ratio'] >= .95,
+                memory=p['memory'][0] >= 20 and p['memory'][1] >= 10
+                       and p['slice_memory'][0] >= 20,
+                io=p['io'][0] >= 50 and p['io'][1] >= 30
+                   and p['slice_io'][0] >= 50)
+
+
 def severe(p):
-    return (p['ratio'] >= .95 and p['memory'][0] >= 20 and p['memory'][1] >= 10
-            and p['io'][0] >= 50 and p['io'][1] >= 30
-            and p['slice_memory'][0] >= 20 and p['slice_io'][0] >= 50)
+    gates=pressure_gates(p)
+    return gates['occupancy'] and (gates['memory'] or gates['io'])
 
 
 def recovered(p):
@@ -221,6 +230,8 @@ def tick(user, port):
         parent,group=unit_identity(user)
         uid=pwd.getpwnam(user).pw_uid
         candidate=None
+        if not severe(p) and p['ratio'] >= .95:
+            emit(user,'renderer_recovery_pressure_inhibited',gates=pressure_gates(p),pressure=p)
         if severe(p):
             ids={int(x) for x in (Path('/sys/fs/cgroup'+group)/'cgroup.procs').read_text().split()}
             if len(ids)>1024:

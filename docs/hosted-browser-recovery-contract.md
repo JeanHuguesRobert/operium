@@ -304,3 +304,23 @@ executable/renderer prefix without relaxing the independent identity gates.
 Report aggregate rejection reasons and largest recognized RSS/state during
 severe pressure with no eligible candidate; no arguments or content logged.
 This explains the missed intervention, not an actual autonomous recovery.
+
+
+### Second qualification failure, 2026-12-14 evening
+
+The corrected role parser was installed, but sustained IO saturation
+continued with memory PSI below the original simultaneous threshold.
+At 17:51 UTC host full PSI10/60 was memory 11.59/11.80%, IO 82.52/80.09%;
+browser occupancy was about 100%, with PID 3545838 still the dominant
+2.30 GiB renderer. Owner manually removed that renderer. At 18:28:38 UTC
+host full PSI10 memory was 0.69%, IO 2.85%, four local health endpoints and
+CDP responded, and the parent PID remained 3064743.
+
+Replace the conjunction of memory and IO severity with independent,
+resource-matched alternatives: near-limit browser slice occupancy AND
+(host memory severity corroborated by browser slice memory severity OR
+host IO severity corroborated by browser slice IO severity). All numerical
+thresholds and other eligibility, confirmation, identity and recovery
+gates remain unchanged. Log pressure inhibition with the three evaluated
+gates when occupancy is high. This is a conservative correction of the
+observed false negative, not evidence of autonomous recovery.

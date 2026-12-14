@@ -24,6 +24,24 @@ class Policy(unittest.TestCase):
         self.assertFalse(m.severe(normal))
         self.assertFalse(m.severe(sample(.8)))
         self.assertFalse(m.severe(sample(.99,(0,38),(0,85))))
+    def test_independent_pressure_paths(self):
+        # Actual missed 14 December incident: IO severe, memory below threshold.
+        observed=dict(ratio=1.0,memory=(11.59,11.80),io=(82.52,80.09),
+                      slice_memory=(10.42,11.29),slice_io=(87.24,86.96))
+        self.assertEqual(m.pressure_gates(observed),
+                         dict(occupancy=True,memory=False,io=True))
+        self.assertTrue(m.severe(observed))
+        self.assertTrue(m.severe(sample(.99,(41,38),(0,0))))
+        self.assertFalse(m.severe({**observed,'slice_io':(5,5)}))
+        self.assertFalse(m.severe({**observed,'io':(82,5)}))
+        self.assertFalse(m.severe({**observed,'ratio':.94}))
+        self.assertFalse(m.severe(sample(.99,(0,0),(0,0))))
+        candidate=proc(rss=2415808*1024)
+        action,state=m.decide({},observed,candidate,99,100)
+        self.assertEqual(action,'pending')
+        self.assertEqual(m.decide(state,observed,candidate,99,135)[0],'eligible')
+        self.assertEqual(m.decide(state,{**observed,'ratio':.8},candidate,99,135)[0],'no_candidate')
+
     def test_renderer_role_native_and_brave_flattened(self):
         nul=bytes([0])
         exe=b'/opt/brave.com/brave/brave'
