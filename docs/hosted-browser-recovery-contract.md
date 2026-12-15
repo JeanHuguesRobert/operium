@@ -324,3 +324,18 @@ thresholds and other eligibility, confirmation, identity and recovery
 gates remain unchanged. Log pressure inhibition with the three evaluated
 gates when occupancy is high. This is a conservative correction of the
 observed false negative, not evidence of autonomous recovery.
+
+
+### Intentional stop is not a failure (2026-12-15)
+
+At 11:02 UTC the Principal stopped the JHN browser, restoring host
+availability (RAM available 2.4 to 6.7 GiB, full IO PSI avg10 88.68
+to 1.65%). The watchdog started the intentionally stopped service at
+11:05:03 UTC after pressure receded. Saturation recurred by 11:11:32.
+The listener watchdog must observe inactive units without starting them.
+The existing browser unit Restart=always remains responsible for process
+failure recovery; systemd respects an explicit stop. Check active state
+before renderer inspection and listener probes; use try-restart rather
+than restart for confirmed local listener failure. This does not change
+boot enrollment or replace an explicit maintenance policy. Owner stopped
+the timer and browser pending correction.

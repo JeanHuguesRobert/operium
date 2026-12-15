@@ -47,6 +47,10 @@ listener_healthy() {
 
 check_health() {
   local user_id="$1" unit="$2" port="$3" code pressure
+  if ! systemctl is-active --quiet "$unit"; then
+    logger -t hosted-browser-health -- "user=$user_id result=deferred_inactive"
+    return 0
+  fi
   code="$(probe_listener "$unit" "$port")"
   if listener_healthy "$code"; then return 0; fi
 
@@ -58,6 +62,10 @@ check_health() {
 
   # A single transient listener failure is not proof of an unhealthy unit.
   sleep 3
+  if ! systemctl is-active --quiet "$unit"; then
+    logger -t hosted-browser-health -- "user=$user_id result=deferred_inactive"
+    return 0
+  fi
   code="$(probe_listener "$unit" "$port")"
   if listener_healthy "$code"; then
     logger -t hosted-browser-health -- "user=$user_id result=transient_recovered http_code=$code"
@@ -72,7 +80,9 @@ check_health() {
   # Retain the existing instance-local recovery on confirmed failure in a
   # viable node. The next watchdog tick observes the resulting listener.
   logger -t hosted-browser-health -- "user=$user_id result=restart unit=$unit port=$port http_code=$code evidence=two_failed_probes_normal_pressure"
-  systemctl restart "$unit"
+  # try-restart, unlike restart, does not start an inactive service.
+  # An explicit owner stop must not be interpreted as listener failure.
+  systemctl try-restart "$unit"
 }
 
 main() {
@@ -90,6 +100,10 @@ main() {
   if [[ ! "$display" =~ ^[1-9][0-9]{0,3}$ ]]; then
     logger -t hosted-browser-health -- "user=$user_id result=invalid_display"
     return 64
+  fi
+  if ! systemctl is-active --quiet "$unit"; then
+    logger -t hosted-browser-health -- "user=$user_id result=deferred_inactive"
+    return 0
   fi
   # Same existing cadence; the separate, root-owned helper is optional.
   if [[ -f /opt/operium/bin/renderer-homeostasis.py ]]; then
