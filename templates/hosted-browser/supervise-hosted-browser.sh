@@ -29,6 +29,7 @@ RFB_PORT="${HOSTED_BROWSER_RFB_PORT:-}"
 idle_enabled=0
 restore_session=0
 sleep_requested=0
+DORMANT_FILE="${PROFILE_DIR}/.operium-dormant"
 
 mkdir -p "$(dirname "$LOG_FILE")" "$PROFILE_DIR"
 
@@ -166,7 +167,7 @@ run_with_idle() {
         fi
       fi
     fi
-    sleep "$IDLE_POLL"
+    sleep "$IDLE_POLL" 9>&-
   done
   wait "$browser_pid"
   exit_code=$?
@@ -192,8 +193,29 @@ wait_for_wake() {
         return
       fi
     fi
-    sleep "$IDLE_POLL"
+    sleep "$IDLE_POLL" 9>&-
   done
+}
+
+# The durable marker belongs to this profile, not to the supervisor PID.
+# Write only after normal browser exit. A wake is acknowledged before
+# launching; a subsequent crash is handled by the normal restart policy.
+record_dormant() {
+  local tmp
+  tmp="$(mktemp "${DORMANT_FILE}.XXXXXX")" || return 1
+  if ! printf '%s\n' 'operium-dormant-v1' > "$tmp" ||
+     ! mv -f -- "$tmp" "$DORMANT_FILE"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
+}
+resume_dormant() {
+  wait_for_wake
+  if ! rm -f -- "$DORMANT_FILE"; then
+    log_event "event=dormant_marker_clear_failed"
+    return 1
+  fi
+  restore_session=1
 }
 
 printf '%s\n' "$$" > "$PID_FILE"
@@ -210,6 +232,15 @@ log_event "event=supervisor_start binary=${BROWSER_BIN} profile=${PROFILE_DIR} c
 streak=0
 run=0
 last_was_crash=1
+
+# A service/package restart must not constitute a human wake. Never apply
+# this policy to mixed automation workspaces or a running browser.
+if ((idle_enabled)) && [[ -f "$DORMANT_FILE" && ! -L "$DORMANT_FILE" ]] &&
+   [[ "$(cat -- "$DORMANT_FILE" 2>/dev/null)" == operium-dormant-v1 ]] &&
+   ! pgrep -u "$(id -u)" -f -- "--user-data-dir=${PROFILE_DIR}" >/dev/null 2>&1; then
+  log_event "event=dormant_restored"
+  resume_dormant || exit 74
+fi
 
 while true; do
   run=$((run + 1))
@@ -294,8 +325,10 @@ while true; do
   log_event "event=exit run=${run} code=${code} duration_s=${duration} crash=${crash} streak=${streak} next_sleep_s=${sleep_s}"
 
   if ((idle_enabled && sleep_requested == 1 && code == 0)); then
-    wait_for_wake
-    restore_session=1
+    if ! record_dormant; then
+      log_event "event=dormant_marker_write_failed"
+    fi
+    resume_dormant || exit 74
     continue
   fi
 

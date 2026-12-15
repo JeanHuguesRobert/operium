@@ -104,7 +104,7 @@ exit 0
   assert.fail(label+"; log="+read(log));
  };
  child=spawn("bash",[script],{env,stdio:"ignore"});
- const exited=new Promise((resolve,reject)=>{child.once("exit",resolve);child.once("error",reject);});
+ let exited=new Promise((resolve,reject)=>{child.once("exit",resolve);child.once("error",reject);});
  await until(()=>read(launches).includes("example.invalid"),"initial launch");
  await delay(2600);
  assert.equal(fs.existsSync(path.join(idleRoot,"closed")),false,"connected user must not be closed");
@@ -114,8 +114,19 @@ exit 0
  fs.writeFileSync(state,"idle");
  await until(()=>read(log).includes("event=dormant"),"graceful dormant transition");
  assert.equal(read(launches).trim().split("\n").length,1,"dormant must not restart");
+ const marker=path.join(home,"profile",".operium-dormant");
+ assert.equal(read(marker).trim(),"operium-dormant-v1");
+ assert.equal(fs.statSync(marker).mode&0o777,0o600);
+ child.kill("SIGTERM");
+ await exited;
+ child=spawn("bash",[script],{env,stdio:"ignore"});
+ exited=new Promise((resolve,reject)=>{child.once("exit",resolve);child.once("error",reject);});
+ await until(()=>read(log).includes("event=dormant_restored"),"dormancy survives supervisor restart");
+ await delay(1300);
+ assert.equal(read(launches).trim().split("\n").length,1,"restart must not wake dormant profile");
  fs.writeFileSync(state,"active");
  await until(()=>read(launches).includes("--restore-last-session"),"wake restores session");
+ assert.equal(fs.existsSync(marker),false,"wake clears durable dormancy");
  assert.match(read(log),/event=wake reason=connection/);
  fs.writeFileSync(path.join(idleRoot,"finished"),"yes");
  assert.equal(await exited,0);

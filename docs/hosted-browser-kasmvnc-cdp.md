@@ -356,3 +356,27 @@ The per-instance desired-state projection can subsequently carry this policy
 in the existing private personal-twin service binding. No database migration
 or automatic policy activation for existing instances is implied by this
 increment.
+
+
+### Durable dormancy and package maintenance (2026-12-15)
+
+The package batch log confirms an automatic restart of all three browser
+units after the libpango update, completed at 07:27:37 UTC. The simultaneous
+unit start at 07:27:33 UTC did not represent human demand. The narrow
+needrestart override was still absent on the node. Fred and Maguy later
+returned to dormancy after pressure recovered.
+
+Human-only supervision now records normal voluntary sleep in a private
+profile-local .operium-dormant marker. A new supervisor restores dormancy
+before launching a browser, with the same connection wake policy. The
+marker is cleared before a wake launch, and is ignored outside the qualified
+human-only policy. No changes to automation workspaces or current live
+profiles are made by this source update. A persisted marker cannot be
+retroactively inferred for a previously sleeping legacy supervisor.
+
+For the needrestart override, keep package updates and stale-process
+detection enabled. Principal installs the narrow existing override, runs
+a root list-only scan immediately, reviews pending workspace restarts
+within 24 hours, and resolves or escalates them explicitly; no automatic
+mass restart. The current issue #25 tracks the initial owner review until
+the standing ONA/FractaCalendar maintenance obligation is implemented.
