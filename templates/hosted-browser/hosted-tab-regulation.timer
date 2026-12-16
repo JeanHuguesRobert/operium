@@ -1,0 +1,11 @@
+[Unit]
+Description=Observe hosted browser memory reserve every minute
+
+[Timer]
+OnBootSec=90s
+OnUnitInactiveSec=60s
+AccuracySec=5s
+Unit=hosted-tab-regulation.service
+
+[Install]
+WantedBy=timers.target

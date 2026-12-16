@@ -1,0 +1,13 @@
+[Unit]
+Description=Bounded preventive hosted browser memory regulation (JHN)
+After=network.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/srv/cogentia/repos/cogentia
+ExecStart=/usr/local/bin/node scripts/ops/regulate-hosted-tabs.js
+TimeoutStartSec=25s
+Nice=5
+NoNewPrivileges=true
