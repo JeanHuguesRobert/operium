@@ -92,5 +92,6 @@ test('collector code changes, age and retirement of ONA dependencies reopen a co
  assert.equal(collectionCacheCurrent(cached,{...input,collectorSha:'new'}),false);
  assert.equal(collectionCacheCurrent(cached,{...input,ageMs:600001}),false);
  assert.equal(collectionCacheCurrent(cached,{...input,otherScanNewer:true}),false);
+ assert.equal(collectionCacheCurrent(cached,{...input,pendingRetirement:true}),false);
  assert.equal(collectionCacheCurrent({...cached,collector_sha256:undefined},input),false);
 });

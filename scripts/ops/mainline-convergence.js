@@ -253,7 +253,8 @@ export function reconcileOna(){
  });
 }
 const gcDir='/srv/cogentia/state/maintenance';
-export function collectionCacheCurrent(cached,{active,collectorSha,ageMs,otherScanNewer=false}){
+export function collectionCacheCurrent(cached,{active,collectorSha,ageMs,otherScanNewer=false,pendingRetirement=false}){
+ if(pendingRetirement)return false;
  return cached?.active===active&&cached.ok===true&&cached.complete===true&&
   cached.collector_sha256===collectorSha&&ageMs>=0&&ageMs<=600000&&!otherScanNewer;
 }
@@ -266,7 +267,9 @@ async function collectRetiredReleases(active,{ona=false,mcpActive=active}={}){
   const collectorSha=digest(readFileSync(path.join(repos,'operium/scripts/ops/mcp-release-gc.py')));
   const otherScanNewer=!ona&&existsSync(other)&&statSync(other).mtimeMs>mtime&&
    JSON.parse(readFileSync(other,'utf8')).removed>0;
-  if(collectionCacheCurrent(cached,{active,collectorSha,ageMs:Date.now()-mtime,otherScanNewer}))
+  const targetBase=ona?path.join(path.dirname(base),'operium-node-agent'):base;
+  const pendingRetirement=readdirSync(targetBase).some(name=>name.startsWith('.retired-'));
+  if(collectionCacheCurrent(cached,{active,collectorSha,ageMs:Date.now()-mtime,otherScanNewer,pendingRetirement}))
    return {...cached,state:'already_observed'};
  }catch{}
  const request_id=(ona?'ona-self-gc-':'ona-gc-')+active+'-'+Date.now();
@@ -277,7 +280,7 @@ async function collectRetiredReleases(active,{ona=false,mcpActive=active}={}){
    reclaimed_bytes:result.reclaimed_bytes??null,complete:result.complete===true,
    receipt:result.receipt||null,error:result.error||null,
    reason:result.reason==='scan_budget_exhausted'?'scan_budget_exhausted':null,
-   phase:['qualification','deletion_authorized','deletion_verified','reconciled_before_deletion','awaiting_ready'].includes(result.phase)?result.phase:null,
+   phase:['qualification','deletion_authorized','deletion_verified','reconciled_before_deletion','awaiting_ready','retirement_reconciled'].includes(result.phase)?result.phase:null,
    worker:result.worker&&['timeout','output_limit','protocol_error','pipe_error','spawn_error','incomplete_frame','signal','exit','nonzero_exit'].includes(result.worker.cause)?{
     cause:result.worker.cause,exit_code:Number.isInteger(result.worker.exit_code)?result.worker.exit_code:null,
     signal:typeof result.worker.signal==='string'&&/^SIG[A-Z0-9]+$/.test(result.worker.signal)?result.worker.signal:null,

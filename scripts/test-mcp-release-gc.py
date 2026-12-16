@@ -264,6 +264,10 @@ with tempfile.TemporaryDirectory(prefix='mcp-retirement-recovery-') as td:
     retired=base/m.retired_name(rev,h)
     assert not release.exists() and retired.is_dir()
     proofs=m.retirement_proofs();assert len(proofs)==1
+    observation=m.observe_interrupted_retirement('original-ticket',h)
+    assert observation['counts']=={'intact':0,'detached':1,'absent':0}
+    reject(lambda:m.observe_interrupted_retirement('original-ticket','0'*64),'Acknowledged plan differs')
+
     # A recreated release or incoming link must stop recovery.
     release.mkdir();reject(m.retirement_proofs,'Original release recreated');release.rmdir()
     ref=root/'retired-ref';ref.symlink_to(retired)
@@ -279,6 +283,8 @@ with tempfile.TemporaryDirectory(prefix='mcp-retirement-recovery-') as td:
     with patch.object(m.os,'getpid',return_value=os.getpid()+1):
         result=m.resume_retirements(proofs,gate=lambda d:None,request_id='recovery-ticket')
     assert result['removed']==1 and not retired.exists() and m.retirement_proofs()==[]
+    assert m.observe_interrupted_retirement('original-ticket',h)['counts']=={'intact':0,'detached':0,'absent':1}
+
     assert (shared/'keep').read_text()=='keep'
     unknown=base/m.retired_name('b'*40,'c'*64);unknown.mkdir()
     reject(m.retirement_proofs,'Retirement evidence missing')

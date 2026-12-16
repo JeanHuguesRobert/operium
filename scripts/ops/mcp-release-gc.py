@@ -603,6 +603,77 @@ def apply(raw, expected, *, budget=None, gate=None, request_id=None):
     return {**result,'receipt':str(path)}
 
 
+def observe_interrupted_retirement(request_id, plan_hash):
+    """Read-only observation of a specific acknowledged atomic operation.
+
+    The caller holds the ordinary lifecycle flock. No replay of unstarted
+    removals and no new deletion authorization is implied by this result.
+    """
+    require(re.fullmatch(r'[a-f0-9]{64}',plan_hash),'Invalid acknowledged plan digest')
+    journals=[]
+    for path in sorted(RECEIPTS.glob(receipt_prefix()+'*.jsonl')):
+        require(path.is_file() and not path.is_symlink() and path.stat().st_size<=1024*1024,
+                'Invalid collection journal')
+        rows=[json.loads(line) for line in path.read_bytes().splitlines(keepends=True)
+              if line.endswith(b'\n')]
+        if rows and rows[0].get('request_id')==request_id:
+            require(rows[0].get('event')=='plan','Invalid operation journal')
+            journals.append(rows)
+    require(len(journals)<=1,'Ambiguous operation journal')
+    counts={'intact':0,'detached':0,'absent':0}
+    if not journals:
+        # Atomic protocol writes and syncs the plan before any rename.
+        require(not any(p.name.endswith('-'+plan_hash) for p in BASE.glob('.retired-*')),
+                'Retirement without operation journal')
+    else:
+        rows=journals[0];first=rows[0];value=first['plan']
+        require(first['sha256']==plan_hash and digest(canonical(value))==plan_hash,
+                'Acknowledged plan differs')
+        schema=value.get('schema')
+        require(schema in (plan_schema(),'operium.release-retirement-recovery/v1'),'Unknown operation plan')
+        recovery=schema=='operium.release-retirement-recovery/v1'
+        require(not recovery or value.get('target')==TARGET,'Recovery target differs')
+        releases=value['releases']
+        require(0<len(releases)<=4 and len({p['revision'] for p in releases})==len(releases),'Invalid batch')
+        refs=live_refs();retired_refs=live_refs(RETIRED_PATTERN)
+        for proof in releases:
+            rev=proof['revision']
+            name=retired_name(rev,proof['original_plan_sha256'] if recovery else plan_hash)
+            if recovery:require(proof['retired']==name,'Recovery identity differs')
+            original=BASE/rev;detached=BASE/name
+            intent=any(row.get('event')==('resume_intent' if recovery else 'remove_intent') and
+                       row.get('revision')==rev and row.get('retired')==name for row in rows)
+            if os.path.lexists(original):
+                require(not recovery and not os.path.lexists(detached) and not any(row.get('revision')==rev and row.get('event') in ('retired','removed') for row in rows),'Original recreated or ambiguous')
+                exact_directory(original,proof)
+                counts['intact']+=1
+            elif os.path.lexists(detached):
+                require((recovery or intent) and name not in retired_refs and rev not in refs,
+                        'Detached release not safely reconciled')
+                exact_directory(detached,proof,check_mtime=False)
+                counts['detached']+=1
+            else:
+                require(intent and rev not in refs and name not in retired_refs,
+                        'Absent release not safely reconciled')
+                counts['absent']+=1
+    # A subsequent normal scan must freshly qualify any unfinished work.
+    return {'schema':'operium.atomic-retirement-observation/v1','request_id':request_id,
+            'plan_sha256':plan_hash,'target':TARGET,'counts':counts,'health':health()}
+
+
+def reconcile_observation(request_id,plan_hash):
+    protected_lock_proof(3,request_id)
+    fd=os.open(LIFECYCLE_LOCK,os.O_RDWR|os.O_NOFOLLOW)
+    try:
+        st=os.fstat(fd)
+        require(stat.S_ISREG(st.st_mode) and st.st_uid==os.getuid() and st.st_nlink==1,
+                'Unexpected release lifecycle lock')
+        fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        with ScanBudget(65):
+            return observe_interrupted_retirement(request_id,plan_hash)
+    finally:os.close(fd)
+
+
 def protected_lock_proof(fd, request_id):
     """The broker lends a read-only descriptor of its existing private lock."""
     st = os.fstat(fd)
@@ -695,11 +766,14 @@ def main():
     a.add_argument('--expected-sha256')
     a.add_argument('--collect-request')
     a.add_argument('--phase-protocol-v1',action='store_true')
+    a.add_argument('--phase-protocol-v2',action='store_true')
+    a.add_argument('--observe-interrupted-plan')
     a.add_argument('--target',choices=('mcp-cogentia','operium-node-agent'),default='mcp-cogentia')
     a.add_argument('--inspect',action='store_true')
     a.add_argument('--prepare-ona-runtime',action='store_true')
     args = a.parse_args()
-    require(not args.phase_protocol_v1 or args.collect_request,'Collection protocol requires a broker request')
+    require(not (args.phase_protocol_v1 or args.phase_protocol_v2 or args.observe_interrupted_plan) or args.collect_request,'Collection protocol requires a broker request')
+    require(not (args.phase_protocol_v1 and args.phase_protocol_v2),'Ambiguous protocol')
     TARGET=args.target
     if TARGET=='operium-node-agent':BASE=ONA_BASE
     require(os.geteuid() != 0 and BASE.is_dir() and not BASE.is_symlink()
@@ -730,7 +804,13 @@ def main():
         print(json.dumps({'target':TARGET,'items':items},sort_keys=True))
     elif args.collect_request:
         require(not args.revision and not args.pin and not args.apply_plan and not args.expected_sha256, 'Unexpected collection arguments')
-        print(json.dumps(collect(args.collect_request,phase_protocol=args.phase_protocol_v1),sort_keys=True),flush=True)
+        if args.observe_interrupted_plan:
+            require(not (args.phase_protocol_v1 or args.phase_protocol_v2),'Unexpected observation protocol')
+            protected_lock_proof(3,args.collect_request)
+            print(json.dumps({'phase':'ready','request_id':args.collect_request}),flush=True)
+            result=reconcile_observation(args.collect_request,args.observe_interrupted_plan)
+        else:result=collect(args.collect_request,phase_protocol=args.phase_protocol_v1 or args.phase_protocol_v2)
+        print(json.dumps(result,sort_keys=True),flush=True)
     elif args.apply_plan:
         raise ValueError('Production collection requires the protected broker route')
     else:

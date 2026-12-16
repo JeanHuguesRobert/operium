@@ -267,3 +267,21 @@ The fixture kills a real child with SIGKILL during recursive destruction,
 verifies the detached inode and refuses a recreated original, a new
 reference, an unknown inode and a denied recovery acknowledgement before
 resuming the exact interrupted deletion.
+
+### Protected recovery of an interrupted retirement
+
+The fixed phase-v2 broker route can request a read-only observation of the
+exact acknowledged plan with the original protected lock descriptor.
+The observer acquires the same ordinary lifecycle flock, verifies the
+request and canonical plan digest, inspects original and detached names,
+requires inode identity and durable intent for absent or detached items,
+checks live references and four health endpoints. It never removes or
+renames anything. A missing plan is accepted only in the atomic protocol,
+whose plan is fsynced before any rename, and no matching detached name may
+exist. Unknown or contradictory evidence stops recovery.
+
+The root broker reconciles its own exclusion using this observation;
+normal subsequent collection still requires a new request and a fresh
+acknowledgement. A pending detached name invalidates the completed-scan
+cache, so an interrupted physical destruction is not hidden by a previous
+empty scan. Old brokers continue to use phase-v1 until upgraded.
