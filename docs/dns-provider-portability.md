@@ -34,6 +34,47 @@ provenance:
 
 # DNS Provider Portability and Reversible Migration
 
+## Preferred Cloudflare configuration route — Fracta2 (2026-12-16)
+
+Use the Cloudflare API from the authorized Fracta2 operator process first
+for DNS and Single Redirect changes. Node.js and the Operium checkout are
+already present. The existing provisioner can resolve the Cloudflare
+credential inside the process from the JHN configuration vault when the
+operator loads the local JHN runtime environment. Keep credential values in
+the operator process and out of output and receipts.
+
+Read-only DNS preflight on Fracta2, from the Operium checkout:
+
+```sh
+node --env-file=/srv/cogentia/secrets/guide.env \
+  scripts/provision-kys-services-dns.mjs --site=museum
+```
+
+The provisioner covers its allowlisted DNS-only CNAMEs. For a Single Redirect,
+use the Cloudflare Rulesets API from the same authorized operator context.
+Read the exact zone, DNS records and phase entry point first. Reconcile only
+the intended records and rule, then read them back and test the public URLs
+over HTTP and HTTPS. Check both authoritative DNS servers and a public
+resolver if the node resolver still serves earlier records. The ThinkPad
+operator route remains available when the Fracta2 route is unavailable.
+
+On 2026-12-16 Fracta2 authenticated directly to Cloudflare and verified that
+the Museum CNAME matched the expected record. In invocation
+`43e8520f-d9ff-4e6e-aa56-35b03add672b`, the provider accepted a DNS record
+PATCH and a Single Redirect rule PATCH using their current values. Provider
+read-back confirmed identical DNS and rule settings, with ruleset version 1
+retained. This exercised both write endpoints without changing the configured
+behavior.
+
+The active rule **Forward Barons Mariani to the Museum** redirects
+`baronsmariani.org` and `www.baronsmariani.org` to
+`https://museum.baronsmariani.org/` with HTTP 302. Both Cloudflare
+authoritative servers and public resolvers returned proxied addresses.
+Invocation `9d0b9152-9bd0-4abb-84cc-ae2d8b975b06` used those addresses
+to verify both hosts over HTTP and HTTPS, each reaching the Museum in one
+redirect with a final HTTP 200. At that time the Fracta2 default resolver
+still cached the old Gandi records with about 104 minutes of TTL remaining.
+
 ## 3Code-triggered email migration resumption — 2026-11-19
 
 **Principal direction:** create the inbound alias
