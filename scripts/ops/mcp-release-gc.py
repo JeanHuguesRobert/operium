@@ -106,8 +106,8 @@ def archive_equal(repo, revision, directory, extras, verified_tree=None):
     require(expected <= actual and actual - expected == set(extras), 'Unexpected source extras')
 
 
-def incoming(base, roots, units=(), proc_root=None):
-    pat = re.compile(re.escape(str(base))+r'/([a-f0-9]{40})(?:/|$)')
+def incoming(base, roots, units=(), proc_root=None, *, name_pattern=r'[a-f0-9]{40}'):
+    pat = re.compile(re.escape(str(base))+r'/('+name_pattern+r')(?:/|$)')
     refs = set()
 
     def add(value, source=None):
@@ -160,16 +160,16 @@ def incoming(base, roots, units=(), proc_root=None):
     return refs
 
 
-def live_refs():
+def live_refs(name_pattern=r'[a-f0-9]{40}'):
     refs = incoming(BASE, [BASE.parent, REPOS, Path('/srv/cogentia/work'),
                           Path('/srv/cogentia/services'), Path('/srv/cogentia/worktrees'),
                           Path('/home/ubuntu/.cache/cogentia'), Path('/opt/operium'), Path('/tmp'),
                           Path('/srv/cogentia/state'), Path('/var/lib/cogentia')],
-                    [Path('/etc/systemd/system')], Path('/proc'))
+                    [Path('/etc/systemd/system')], Path('/proc'), name_pattern=name_pattern)
     # Effective service configuration, not just the static drop-in files.
     data = subprocess.check_output(['systemctl', 'show', *SERVICES,
                                     '-p', 'WorkingDirectory', '-p', 'ExecStart'], text=True)
-    refs.update(re.findall(re.escape(str(BASE))+r'/([a-f0-9]{40})(?:/|$)', data))
+    refs.update(re.findall(re.escape(str(BASE))+r'/('+name_pattern+r')(?:/|$)', data))
     return refs
 
 
@@ -452,7 +452,122 @@ def broker_phase_gate(request_id, expected):
             'Protected broker did not acknowledge deletion boundary')
 
 
-def apply(raw, expected, *, budget=None, gate=None):
+RETIRED_PATTERN = r'\.retired-[a-f0-9]{40}-[a-f0-9]{64}'
+
+
+def retired_name(revision, plan_hash):
+    require(SHA.fullmatch(revision) and re.fullmatch(r'[a-f0-9]{64}',plan_hash),
+            'Invalid retirement identity')
+    return '.retired-'+revision+'-'+plan_hash
+
+
+def sync_directory(directory):
+    fd=os.open(directory,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+    try:os.fsync(fd)
+    finally:os.close(fd)
+
+
+def exact_directory(path, proof, *, check_mtime=True):
+    st=path.lstat()
+    require(stat.S_ISDIR(st.st_mode) and st.st_uid==os.getuid() and
+            (st.st_dev,st.st_ino)==(proof['device'],proof['inode']) and
+            (not check_mtime or st.st_mtime_ns==proof['mtime_ns']),
+            'Release changed')
+
+
+def retire_one(proof, plan_hash, record):
+    original=BASE/proof['revision']
+    target=BASE/retired_name(proof['revision'],plan_hash)
+    exact_directory(original,proof)
+    require(not os.path.lexists(target),'Retirement name already exists')
+    record({'event':'remove_intent','revision':proof['revision'],'retired':target.name})
+    # Same parent and same filesystem: the old canonical path disappears
+    # atomically. No copy, rollback or new dependency is created.
+    original.rename(target)
+    sync_directory(BASE)
+    exact_directory(target,proof)
+    record({'event':'retired','revision':proof['revision'],'retired':target.name})
+    return target
+
+
+def destroy_retired(target, proof):
+    # The inode survives an interrupted recursive deletion; its mtime need not.
+    # Never follow a symlink or remove a replacement at this pathname.
+    exact_directory(target,proof,check_mtime=False)
+    require(shutil.rmtree.avoids_symlink_attacks,'No safe directory removal implementation')
+    shutil.rmtree(target)
+    require(not os.path.lexists(target),'Retired release still exists')
+    sync_directory(BASE)
+
+
+def retirement_proofs():
+    """Recover only detached inodes backed by a durable original plan/intent.
+    Unknown names, duplicate proofs or a recreated original are not swept.
+    The existing broker must separately authorize any new deletion attempt.
+    """
+    pending={p.name:p for p in BASE.glob('.retired-*')}
+    if not pending:return []
+    for name in pending:require(re.fullmatch(RETIRED_PATTERN,name),'Unknown retirement name')
+    matches={name:[] for name in pending}
+    for path in sorted(RECEIPTS.glob(receipt_prefix()+'*.jsonl')):
+        require(not path.is_symlink() and path.is_file(),'Invalid collection journal')
+        require(path.stat().st_size<=1024*1024,'Collection journal too large')
+        # A final incomplete line can only be an uncommitted record. The
+        # preceding fsynced intent must exist before a rename can occur.
+        lines=path.read_bytes().splitlines(keepends=True)
+        rows=[json.loads(line) for line in lines if line.endswith(b'\n')]
+        if not rows or rows[0].get('event')!='plan':continue
+        first=rows[0];plan_value=first.get('plan',{})
+        if plan_value.get('schema')!=plan_schema():continue
+        h=first.get('sha256')
+        if not isinstance(h,str) or digest(canonical(plan_value))!=h:continue
+        if rows[-1].get('event')=='verified':continue
+        for proof in plan_value['releases']:
+            name=retired_name(proof['revision'],h)
+            if name not in pending:continue
+            if any(row.get('event')=='remove_intent' and row.get('revision')==proof['revision'] and row.get('retired')==name for row in rows):
+                matches[name].append({'revision':proof['revision'],'device':proof['device'],
+                    'inode':proof['inode'],'retired':name,'original_plan_sha256':h,
+                    'original_receipt':path.name})
+    result=[]
+    for name,proofs in sorted(matches.items()):
+        require(len(proofs)==1,'Retirement evidence missing or ambiguous: '+name)
+        proof=proofs[0]
+        require(not os.path.lexists(BASE/proof['revision']),'Original release recreated')
+        exact_directory(pending[name],proof,check_mtime=False)
+        result.append(proof)
+    return result
+
+
+def resume_retirements(proofs, *, budget=None, gate=None, request_id=None):
+    require(0<len(proofs)<=4,'Invalid retirement recovery batch')
+    require(retirement_proofs()[:len(proofs)]==proofs,'Retirement evidence changed')
+    protected=current_pins()|live_refs()
+    require(not {p['revision'] for p in proofs}&protected,'Retired original is referenced or desired')
+    require(not {p['retired'] for p in proofs}&live_refs(RETIRED_PATTERN),'Retired directory is referenced')
+    value={'schema':'operium.release-retirement-recovery/v1','target':TARGET,'releases':proofs}
+    h=digest(canonical(value))
+    before=free_bytes(BASE);prehealth=health()
+    if budget is not None:budget.finish()
+    if gate is not None:gate(h)
+    path=RECEIPTS/(receipt_prefix()+time.strftime('%Y%m%dT%H%M%SZ',time.gmtime())+'-'+str(os.getpid())+'.jsonl')
+    with path.open('x') as out:
+        def record(row):
+            out.write(json.dumps(row,sort_keys=True)+'\n');out.flush();os.fsync(out.fileno())
+        record({'event':'plan','sha256':h,'plan':value,'request_id':request_id,'free_before':before,'health_before':prehealth})
+        sync_directory(RECEIPTS)
+        for proof in proofs:
+            record({'event':'resume_intent','revision':proof['revision'],'retired':proof['retired']})
+            destroy_retired(BASE/proof['retired'],proof)
+            record({'event':'removed','revision':proof['revision']})
+        after=free_bytes(BASE)
+        result={'event':'verified','removed':len(proofs),'free_before':before,'free_after':after,
+                'reclaimed_bytes':after-before,'health_after':health()}
+        record(result)
+    return {**result,'receipt':str(path)}
+
+
+def apply(raw, expected, *, budget=None, gate=None, request_id=None):
     require(digest(raw) == expected, 'Plan hash differs')
     p = json.loads(raw)
     require(p.get('schema') == plan_schema(), 'Invalid plan')
@@ -474,17 +589,12 @@ def apply(raw, expected, *, budget=None, gate=None):
             out.write(json.dumps(value,sort_keys=True)+'\n')
             out.flush()
             os.fsync(out.fileno())
-        record({'event':'plan','sha256':expected,'plan':p,
+        record({'event':'plan','sha256':expected,'plan':p,'request_id':request_id,
                 'free_before':before,'health_before':prehealth})
+        sync_directory(RECEIPTS)
         for r in p['releases']:
-            target = BASE/r['revision']
-            st = target.lstat()
-            require(stat.S_ISDIR(st.st_mode) and
-                    (st.st_dev,st.st_ino,st.st_mtime_ns) ==
-                    (r['device'],r['inode'],r['mtime_ns']), 'Release changed')
-            record({'event':'remove_intent','revision':r['revision']})
-            shutil.rmtree(target)
-            require(not target.exists() and not target.is_symlink(), 'Release still exists')
+            target=retire_one(r,expected,record)
+            destroy_retired(target,r)
             record({'event':'removed','revision':r['revision']})
         after = free_bytes(BASE)
         result = {'event':'verified','removed':len(revisions),'free_before':before,
@@ -533,24 +643,31 @@ def collect(request_id, *, phase_protocol=False):
             return {'ok':False,'state':'preparation_present','removed':0}
         try:
             with ScanBudget() as budget:
-                pins=current_pins()
-                protected=pins|live_refs()
-                eligible=[]
-                rejected=0
-                for p in sorted(BASE.iterdir()):
-                    if not SHA.fullmatch(p.name) or p.name in protected:continue
-                    try:eligible.append(qualify(BASE,REPOS,p.name,protected))
-                    except (ValueError,OSError,subprocess.CalledProcessError):rejected+=1
-                    if len(eligible)>=4:break
-                # Removing a leaf can expose another leaf. Stop only after a scan
-                # finds no qualified leaf, never merely because a batch is short.
-                complete=not eligible
-                if not eligible:result={'ok':True,'state':'current','removed':0,'unqualified':rejected}
+                pending=retirement_proofs()
+                if pending:
+                    complete=False
+                    result={'ok':True,'state':'verified',**resume_retirements(pending[:4],budget=budget,
+                            gate=(lambda expected:broker_phase_gate(request_id,expected)) if phase_protocol else None,
+                            request_id=request_id)}
                 else:
-                    prepared={'schema':plan_schema(),'pins':sorted(pins),'releases':eligible}
-                    raw=canonical(prepared)
-                    require(current_pins()==pins,'Canonical desired revision advanced')
-                    result={'ok':True,'state':'verified',**apply(raw,digest(raw),budget=budget,gate=(lambda expected:broker_phase_gate(request_id,expected)) if phase_protocol else None),'unqualified':rejected}
+                    pins=current_pins()
+                    protected=pins|live_refs()
+                    eligible=[]
+                    rejected=0
+                    for p in sorted(BASE.iterdir()):
+                        if not SHA.fullmatch(p.name) or p.name in protected:continue
+                        try:eligible.append(qualify(BASE,REPOS,p.name,protected))
+                        except (ValueError,OSError,subprocess.CalledProcessError):rejected+=1
+                        if len(eligible)>=4:break
+                    # Removing a leaf can expose another leaf. Stop only after a scan
+                    # finds no qualified leaf, never merely because a batch is short.
+                    complete=not eligible
+                    if not eligible:result={'ok':True,'state':'current','removed':0,'unqualified':rejected}
+                    else:
+                        prepared={'schema':plan_schema(),'pins':sorted(pins),'releases':eligible}
+                        raw=canonical(prepared)
+                        require(current_pins()==pins,'Canonical desired revision advanced')
+                        result={'ok':True,'state':'verified',**apply(raw,digest(raw),budget=budget,gate=(lambda expected:broker_phase_gate(request_id,expected)) if phase_protocol else None,request_id=request_id),'unqualified':rejected}
         except ScanBudgetExhausted:
             # The protected broker already recognizes busy as a clean
             # no-effect deferral. No cache claims a completed scan.

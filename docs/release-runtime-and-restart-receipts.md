@@ -239,3 +239,31 @@ idle apart from itself, the selected application process is unchanged,
 and no deletion acknowledgement was issued. An interruption after
 the protected deletion boundary remains uncertain: do not infer zero
 effects or blindly release exclusion. No new owner policy or scheduler.
+
+### Atomic release retirement and interrupted destruction (FBF)
+
+A qualified release is first detached by an atomic same-directory rename,
+to `.retired-<revision>-<plan-digest>`. The original plan and the per-release
+intent are fsynced before the rename; the release parent is fsynced before
+physical destruction. No copy or rollback artifact is created. The original
+canonical release name is never the target of recursive removal. Normal
+receipts retain the existing plan/removed/verified observations and add a
+retired event and request identity.
+
+A subsequent authorized collection prioritizes unfinished detached inodes.
+It requires the original durable plan digest and matching intent, exact
+device/inode and ownership, absence of the original path, current pins and
+reference checks for both original and detached names, and a fresh protected
+broker acknowledgement. An unknown or ambiguous detached inode is not swept.
+The old plan's unstarted releases require fresh qualification, not replay.
+Resumed destruction has its own receipt; interrupted earlier batches are
+not retroactively counted as verified gains. The existing broker's
+post-acknowledgement uncertainty lock is still authoritative: a protected
+reconciliation must precede any new collection if that lock is retained.
+This change does not yet implement automatic reconciliation of that lock
+or a crash of the broker itself.
+
+The fixture kills a real child with SIGKILL during recursive destruction,
+verifies the detached inode and refuses a recreated original, a new
+reference, an unknown inode and a denied recovery acknowledgement before
+resuming the exact interrupted deletion.

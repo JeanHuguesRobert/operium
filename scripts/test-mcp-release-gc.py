@@ -58,7 +58,7 @@ with tempfile.TemporaryDirectory(prefix='mcp-gc-fixture-') as td:
     m.apply(plan,sha)
     assert not release.exists() and (shared/'preserve.txt').read_text()=='must survive'
     records=[json.loads(line) for line in next(m.RECEIPTS.iterdir()).read_text().splitlines()]
-    assert [r['event'] for r in records]==['plan','remove_intent','removed','verified']
+    assert [r['event'] for r in records]==['plan','remove_intent','retired','removed','verified']
 print('MCP_THIN_RELEASE_GC_TEST_PASS')
 
 # A real published v2 source tree with three shared dependencies.
@@ -231,3 +231,56 @@ with patch.object(m.sys,'stdin',io.StringIO('DENIED\n')),patch('builtins.print')
 with patch.object(m.sys,'stdin',io.StringIO('DELETE '+'a'*64+'\n')),patch('builtins.print'):
     m.broker_phase_gate('ticket','a'*64)
 print('PROTECTED_COLLECTION_PHASE_GATE_TEST_PASS')
+
+# Simulate a kill during physical deletion: the original published name is
+# absent, the detached inode remains, and a fresh broker gate is required.
+with tempfile.TemporaryDirectory(prefix='mcp-retirement-recovery-') as td:
+    import os
+    root=Path(td);base=root/'releases';base.mkdir();repos=root/'repos';repos.mkdir()
+    m.BASE=base;m.REPOS=repos;m.RECEIPTS=root/'receipts';m.RECEIPTS.mkdir()
+    m.TARGET='mcp-cogentia'
+    app=repos/'cogentia';app.mkdir();git(app,'init','-b','main')
+    (app/'source.txt').write_text('published')
+    git(app,'add','.');git(app,'-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-m','source')
+    rev=git(app,'rev-parse','HEAD');git(app,'update-ref','refs/remotes/origin/main',rev)
+    release=base/rev;release.mkdir();dest=release/'cogentia';dest.mkdir()
+    (dest/'source.txt').write_text('published');(dest/'REVISION').write_text(rev+'\n')
+    shared=root/'shared';shared.mkdir();(shared/'keep').write_text('keep')
+    (dest/'node_modules').symlink_to(shared);(release/'inseme').symlink_to(shared)
+    m.live_refs=lambda *a:set();m.current_pins=lambda:set();m.health=lambda:{'fixture':True}
+    raw=m.canonical(m.plan([rev],[]));h=m.digest(raw)
+    # Real uncatchable process interruption during removal, not a handled
+    # exception or a finally-block cleanup.
+    pid=os.fork()
+    if pid==0:
+        def killed(path,proof):
+            (path/'cogentia'/'source.txt').unlink()
+            os.kill(os.getpid(),m.signal.SIGKILL)
+        with patch.object(m,'destroy_retired',killed):
+            m.apply(raw,h,gate=lambda d:None,request_id='original-ticket')
+        os._exit(99)
+    _,status=os.waitpid(pid,0)
+    assert os.WIFSIGNALED(status) and os.WTERMSIG(status)==m.signal.SIGKILL
+    retired=base/m.retired_name(rev,h)
+    assert not release.exists() and retired.is_dir()
+    proofs=m.retirement_proofs();assert len(proofs)==1
+    # A recreated release or incoming link must stop recovery.
+    release.mkdir();reject(m.retirement_proofs,'Original release recreated');release.rmdir()
+    ref=root/'retired-ref';ref.symlink_to(retired)
+    assert retired.name in m.incoming(base,[root],name_pattern=m.RETIRED_PATTERN)
+    m.live_refs=lambda pattern=r'[a-f0-9]{40}':{retired.name} if pattern==m.RETIRED_PATTERN else set()
+    reject(lambda:m.resume_retirements(proofs,gate=lambda d:None),'Retired directory is referenced')
+    ref.unlink();m.live_refs=lambda *a:set()
+    def refuse(h):raise ValueError('recovery gate denied')
+    reject(lambda:m.resume_retirements(proofs,gate=refuse),'recovery gate denied')
+    assert retired.exists()
+    # Avoid the same-second same-PID receipt collision in this in-process
+    # fixture; production retries are different broker child processes.
+    with patch.object(m.os,'getpid',return_value=os.getpid()+1):
+        result=m.resume_retirements(proofs,gate=lambda d:None,request_id='recovery-ticket')
+    assert result['removed']==1 and not retired.exists() and m.retirement_proofs()==[]
+    assert (shared/'keep').read_text()=='keep'
+    unknown=base/m.retired_name('b'*40,'c'*64);unknown.mkdir()
+    reject(m.retirement_proofs,'Retirement evidence missing')
+    unknown.rmdir()
+print('ATOMIC_RETIREMENT_INTERRUPTION_RECOVERY_TEST_PASS')
