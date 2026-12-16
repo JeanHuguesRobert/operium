@@ -13,6 +13,7 @@ import base64
 import json
 import os
 import pathlib
+import re
 import secrets
 import subprocess
 import sys
@@ -90,7 +91,13 @@ def expect(result: dict, cid: str, method: str) -> dict:
     return result[cid][1]
 
 
-def setup(credential: str) -> None:
+def account_name(value: str) -> str:
+    if value != "john" and not re.fullmatch(r"john-[a-z][a-z0-9-]{0,56}", value):
+        raise argparse.ArgumentTypeError("Expected john or john-<agent> (local mailbox name)")
+    return value
+
+
+def setup(credential: str, accounts_to_provision: tuple[str, ...]) -> None:
     ans = api(credential, [["x:Domain/get", {"ids": None}, "d"], ["x:Account/query", {"filter": {}}, "q"], ["x:Role/query", {"filter": {}}, "r"]])
     domains = expect(ans, "d", "x:Domain/get").get("list", [])
     matches = [d for d in domains if d.get("name") == DOMAIN]
@@ -102,11 +109,13 @@ def setup(credential: str) -> None:
         raise RuntimeError("No roles after normal bootstrap; refusing account creation")
     accounts = expect(api(credential, [["x:Account/get", {"ids": ids, "properties": ["id", "name", "domainId", "roles"]}, "a"]]), "a", "x:Account/get").get("list", []) if ids else []
     present = {(a.get("name"), a.get("domainId")): a for a in accounts}
-    for name in ACCOUNTS:
+    for name in accounts_to_provision:
         entry = present.get((name, domain_id))
         if entry:
             if entry.get("roles", {}).get("@type") != "User":
                 raise RuntimeError("Existing agent account role differs from User: " + name)
+            if not isinstance(load_credential_file().get(name + "@" + DOMAIN), str):
+                raise RuntimeError("Existing account has no managed credential: " + name)
             print("ALREADY_PRESENT " + name + " (not overwritten)")
             continue
         local = load_credential_file()
@@ -129,6 +138,26 @@ def setup(credential: str) -> None:
         print("CREATED " + key + " (256 MiB quota, User role)")
     verify = expect(api(credential, [["x:Account/query", {"filter": {"domainId": domain_id}}, "verify"]]), "verify", "x:Account/query")
     print("DOMAIN_ACCOUNT_COUNT=" + str(len(verify.get("ids", []))))
+
+
+def verify_mailbox_sessions(accounts: tuple[str, ...]) -> None:
+    credentials = load_credential_file()
+    for name in accounts:
+        address = name + "@" + DOMAIN
+        password = credentials.get(address)
+        if not isinstance(password, str) or not password:
+            raise RuntimeError("Managed mailbox credential missing: " + name)
+        token = base64.b64encode((address + ":" + password).encode()).decode()
+        request = urllib.request.Request("http://127.0.0.1:8080/jmap/session",
+                                         headers={"Authorization": "Basic " + token})
+        try:
+            with urllib.request.urlopen(request, timeout=10) as response:
+                session = json.load(response)
+            account = session.get("primaryAccounts", {}).get("urn:ietf:params:jmap:mail")
+            if not account or account not in session.get("accounts", {}):
+                raise ValueError("Mail account missing")
+        except Exception:
+            raise RuntimeError("Mailbox session verification failed: " + name) from None
 
 
 def load_credential_file() -> dict:
@@ -159,12 +188,16 @@ def persist_credentials(data: dict) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--apply", action="store_true", help="temporarily enter recovery, provision, return to normal")
+    parser.add_argument("--account", action="append", type=account_name,
+                        help="Exact managed local mailbox name; repeat for multiple accounts")
     args = parser.parse_args()
+    accounts = tuple(dict.fromkeys(args.account or ACCOUNTS))
     if os.geteuid() != 0:
         raise RuntimeError("Owner-root required for reading private local recovery credential")
     if run("/usr/local/bin/stalwart", "--version") != "1.1.0":
         raise RuntimeError("Unexpected Stalwart version")
-    if service_status("is-active") != "active" or service_status("is-enabled") != "disabled":
+    enabled = service_status("is-enabled")
+    if service_status("is-active") != "active" or enabled not in ("enabled", "disabled"):
         raise RuntimeError("Unexpected service state")
     if "STALWART_RECOVERY_MODE=true" in run("systemctl", "show", "-p", "Environment", "--value", SERVICE):
         raise RuntimeError("Server must start in normal mode, not already in recovery")
@@ -187,7 +220,7 @@ def main() -> int:
         for _ in range(20):
             try:
                 assert_ports(private=False)
-                setup(credential)
+                setup(credential, accounts)
                 break
             except urllib.error.URLError:
                 time.sleep(1)
@@ -200,9 +233,10 @@ def main() -> int:
         run("systemctl", "daemon-reload")
         run("systemctl", "start", SERVICE)
     assert_ports(private=True)
-    if service_status("is-active") != "active" or service_status("is-enabled") != "disabled":
+    verify_mailbox_sessions(accounts)
+    if service_status("is-active") != "active" or service_status("is-enabled") != enabled:
         raise RuntimeError("Normal service status mismatch after restoring")
-    print("PASS: provisioned/reconciled private mailboxes; NORMAL MODE restored; no SMTP listeners; service disabled at boot.")
+    print("PASS: provisioned/reconciled private mailboxes; NORMAL MODE restored; no SMTP listeners; boot state preserved.")
     print("LOCAL_CREDENTIAL_FILE=/etc/stalwart/jhn-agent-mailboxes.json (root-only; never paste contents)")
     return 0
 
