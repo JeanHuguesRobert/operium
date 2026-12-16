@@ -61,7 +61,9 @@ class RouterIntegration(unittest.TestCase):
         (p/'registry.json').write_text(json.dumps(registry))
         sock=socket.socket();sock.bind(('127.0.0.1',0));cls.port=sock.getsockname()[1];sock.close()
         env=dict(os.environ,HOSTED_ROUTER_REGISTRY=str(p/'registry.json'),HOSTED_ROUTER_PORT=str(cls.port))
-        cls.proc=subprocess.Popen([sys.executable,'-B',str(DIR/'server.py')],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        cls.log=p/'router.log'
+        with cls.log.open('w') as log:
+            cls.proc=subprocess.Popen([sys.executable,'-B',str(DIR/'server.py')],env=env,stdout=subprocess.DEVNULL,stderr=log)
         for _ in range(40):
             try:
                 with socket.create_connection(('127.0.0.1',cls.port),timeout=.2): break
@@ -75,6 +77,26 @@ class RouterIntegration(unittest.TestCase):
         self.assertEqual(ctx.exception.code,401)
         good='Basic '+base64.b64encode(b'tester:password').decode()
         self.assertEqual(urlopen(Request(url,headers={'Authorization':good})).read(),b'test-backend')
+    def test_diagnostic_auth_and_upstream_status_without_secrets(self):
+        url=f'http://127.0.0.1:{self.port}/?private-query=fixture-secret'
+        bad='Basic '+base64.b64encode(b'tester:wrong-password').decode()
+        with self.assertRaises(HTTPError) as ctx:
+            urlopen(Request(url,headers={'Authorization':bad}))
+        self.assertEqual(ctx.exception.code,401)
+        good='Basic '+base64.b64encode(b'tester:password').decode()
+        self.assertEqual(urlopen(Request(url,headers={'Authorization':good})).read(),b'test-backend')
+        for _ in range(30):
+            raw=self.log.read_text()
+            events=[json.loads(line.split(' ',2)[2]) for line in raw.splitlines() if line.startswith('hosted-router request ')]
+            if any(e['auth']=='rejected' and e['status']==401 for e in events) and any(e['auth']=='accepted' and e['status']==200 and e['upstream_status']==200 for e in events):
+                break
+            time.sleep(.02)
+        else: self.fail('missing diagnostic events')
+        self.assertNotIn('fixture-secret',raw)
+        self.assertNotIn(bad,raw)
+        self.assertNotIn(good,raw)
+        self.assertNotIn('tester',raw)
+        self.assertEqual(len({e['request_id'] for e in events}),len(events))
     def test_http_streaming_over_old_16mib_ceiling(self):
         url=f'http://127.0.0.1:{self.port}/large'
         auth='Basic '+base64.b64encode(b'tester:password').decode()
@@ -105,5 +127,13 @@ class RouterIntegration(unittest.TestCase):
         sock.close()
         self.assertIn(b'101 Switching Protocols',response)
         self.assertIn(b'fixture-ws-bytes',response)
+        for _ in range(30):
+            raw=self.log.read_text()
+            starts=[json.loads(line.split(' ',2)[2]) for line in raw.splitlines() if line.startswith('hosted-router ws_start ')]
+            if any(e['status']==101 and e['auth']=='accepted' and 'request_id='+e['request_id'] in raw for e in starts):
+                break
+            time.sleep(.02)
+        else: self.fail('missing correlated websocket diagnostics')
+
 
 if __name__=='__main__': unittest.main()

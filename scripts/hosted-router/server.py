@@ -3,6 +3,8 @@
 Caddy terminates public TLS. This process owns Basic authentication and routing.
 It never trusts client-provided identity, workspace or upstream headers.
 """
+import json
+import uuid
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
@@ -18,11 +20,12 @@ HOP = {'connection','keep-alive','proxy-connection','te','trailer','transfer-enc
 DENY = {'proxy-authorization','proxy-authenticate','x-forwarded-user','x-authenticated-user','x-remote-user','x-workspace-id'}
 REGISTRY = os.environ.get('HOSTED_ROUTER_REGISTRY', '/etc/operium/hosted-browser/router.json')
 
-def relay_websocket(client, upstream, *, io_timeout=30, poll_seconds=120):
+def relay_websocket(client, upstream, *, io_timeout=30, poll_seconds=120, request_id=None):
     """Bound blocked I/O, not idle sessions. No payload inspection or logging."""
     started = time.monotonic()
     transferred = [0, 0]
     reason = 'peer_closed'
+    side = 'unknown'
     for pipe in (client, upstream):
         pipe.settimeout(io_timeout)
         pipe.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
@@ -30,6 +33,7 @@ def relay_websocket(client, upstream, *, io_timeout=30, poll_seconds=120):
         while True:
             # SSL may already have decrypted bytes even if select() sees no fd data.
             pending = getattr(upstream, 'pending', lambda: 0)()
+            side = 'unknown'
             readable, _, _ = select.select([client, upstream], [], [],
                                            0 if pending else poll_seconds)
             if pending and upstream not in readable:
@@ -37,6 +41,7 @@ def relay_websocket(client, upstream, *, io_timeout=30, poll_seconds=120):
             for source in readable:
                 direction = 0 if source is client else 1
                 target = upstream if direction == 0 else client
+                side = 'client' if direction == 0 else 'upstream'
                 try:
                     data = source.recv(65536)
                 except TimeoutError:
@@ -44,6 +49,7 @@ def relay_websocket(client, upstream, *, io_timeout=30, poll_seconds=120):
                     return
                 if not data:
                     return
+                side = 'upstream' if direction == 0 else 'client'
                 try:
                     target.sendall(data)
                 except TimeoutError:
@@ -54,7 +60,7 @@ def relay_websocket(client, upstream, *, io_timeout=30, poll_seconds=120):
         reason = 'transport_error'
     finally:
         sys.stderr.write(
-            f'hosted-router ws_end reason={reason} '
+            f"hosted-router ws_end reason={reason} side={side} request_id={request_id or 'none'} "
             f'duration_s={time.monotonic()-started:.1f} '
             f'client_to_backend_bytes={transferred[0]} '
             f'backend_to_client_bytes={transferred[1]}\n')
@@ -69,9 +75,39 @@ def relay_websocket(client, upstream, *, io_timeout=30, poll_seconds=120):
 class Handler(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
     server_version = 'HostedRouter/1'
+    def handle_one_request(self):
+        # Reset for each HTTP request on a persistent connection.
+        self.request_id = uuid.uuid4().hex
+        self.request_started = time.monotonic()
+        self.response_status = None
+        self.upstream_status = None
+        self.auth_result = 'not_checked'
+        self.request_kind = 'http'
+        self.outcome = 'completed'
+        try:
+            super().handle_one_request()
+        except Exception:
+            self.outcome = 'handler_error'
+            raise
+        finally:
+            if self.response_status is not None or self.outcome != 'completed':
+                sys.stderr.write('hosted-router request '+json.dumps({
+                    'request_id': self.request_id,
+                    'kind': self.request_kind,
+                    'status': self.response_status,
+                    'upstream_status': self.upstream_status,
+                    'auth': self.auth_result,
+                    'outcome': self.outcome,
+                    'duration_ms': round((time.monotonic()-self.request_started)*1000),
+                }, separators=(',', ':'))+'\n')
+
     def log_message(self, fmt, *args):
-        # Deliberately no URL, usernames, auth values or WS payload in logs.
-        sys.stderr.write('hosted-router request completed\n')
+        # Never log raw request strings, headers, usernames or URLs.
+        pass
+
+    def send_response_only(self, code, message=None):
+        self.response_status = int(code)
+        return super().send_response_only(code, message)
 
     def reply(self, status):
         self.send_response(status)
@@ -89,12 +125,17 @@ class Handler(BaseHTTPRequestHandler):
     def do_OPTIONS(self): self.dispatch()
 
     def dispatch(self):
+        auth = self.headers.get('Authorization')
+        self.request_kind = 'websocket' if self.headers.get('Upgrade','').lower() == 'websocket' else 'http'
         try:
-            entry = authorize(load_registry(REGISTRY), self.headers.get('Authorization'))
+            entry = authorize(load_registry(REGISTRY), auth)
         except (OSError, ValueError):
+            self.auth_result = 'registry_unavailable'
             return self.reply(503)
         if not entry:
+            self.auth_result = 'missing' if not auth else 'rejected'
             return self.reply(401)
+        self.auth_result = 'accepted'
         parts = urlsplit(self.path)
         if parts.scheme or parts.netloc or not self.path.startswith('/'):
             return self.reply(400)
@@ -129,6 +170,7 @@ class Handler(BaseHTTPRequestHandler):
             body = self.rfile.read(int(n)) if n else None
             conn.request(self.command,self.path,body=body,headers=self.outgoing_headers())
             response=conn.getresponse()
+            self.upstream_status=response.status
             # Preserve upstream payload semantics, without buffering a browser
             # download or allocating an attacker-controlled response size.
             self.send_response_only(response.status,response.reason)
@@ -150,6 +192,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.wfile.write(b'\r\n')
                 self.wfile.write(b'0\r\n\r\n')
         except (OSError, http.client.HTTPException, ssl.SSLError):
+            self.outcome = 'http_transport_error'
             if started:
                 self.close_connection = True
             else:
@@ -177,14 +220,23 @@ class Handler(BaseHTTPRequestHandler):
             if b'\r\n\r\n' not in head or not head.startswith(b'HTTP/1.1 '):
                 return self.reply(502)
             status=int(head.split(b' ',2)[1])
+            self.upstream_status=status
             if status != 101:
                 # Never leak upstream response or login challenge to a different realm.
+                self.outcome = 'upstream_upgrade_rejected'
                 return self.reply(502)
             self.close_connection=True
+            self.response_status=101
             self.connection.settimeout(30)
             self.connection.sendall(head)
-            relay_websocket(self.connection, tls)
+            sys.stderr.write('hosted-router ws_start '+json.dumps({
+                'request_id': self.request_id, 'status': 101,
+                'auth': self.auth_result,
+                'duration_ms': round((time.monotonic()-self.request_started)*1000),
+            }, separators=(',', ':'))+'\n')
+            relay_websocket(self.connection, tls, request_id=self.request_id)
         except (OSError, ssl.SSLError, ValueError):
+            self.outcome = 'websocket_transport_error'
             if not self.close_connection:
                 self.reply(502)
         finally:

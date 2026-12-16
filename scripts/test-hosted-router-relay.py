@@ -44,7 +44,13 @@ class RelayTests(unittest.TestCase):
         self.thread.join(1)
         self.assertFalse(self.thread.is_alive())
         self.assertEqual(self.backend.recv(1),b'')
-        self.assertIn('reason=peer_closed',self.log.getvalue())
+        self.assertIn('reason=peer_closed side=client',self.log.getvalue())
+    def test_backend_close_identified(self):
+        self.start()
+        self.backend.shutdown(socket.SHUT_RDWR)
+        self.thread.join(1)
+        self.assertFalse(self.thread.is_alive())
+        self.assertIn('reason=peer_closed side=upstream',self.log.getvalue())
     def test_stalled_reader_is_closed(self):
         self.a.setsockopt(socket.SOL_SOCKET,socket.SO_SNDBUF,4096)
         self.client.setsockopt(socket.SOL_SOCKET,socket.SO_RCVBUF,4096)
