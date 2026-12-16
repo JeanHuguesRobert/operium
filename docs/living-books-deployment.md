@@ -462,3 +462,33 @@ of Barons-Mariani #28, not the research programme itself.
 - DNS_VERIFIED: Cloudflare DNS-only CNAME to `fracta.fractavolta.com`, automatic TTL, record ID `f66a668a65f81e8c2087251f6803009e`. Governed ThinkPad process trace `hct_b468b17a-4bcc-475d-8000-621001c8a728`, JHN v10 verified mission and settled accounting. Read-after-create confirmed existing exact record. Both authoritative nameservers and public resolvers 1.1.1.1 / 8.8.8.8 independently returned the intended CNAME.
 - Source: Inseme `e2b6cbf9d4296f04bbddd40182e03eb09a2a60f5`; CI run 48966321610 success. Documentary-only build: one inert HTML page with 41 pinned municipal PDF references and four historical documentary links; no SPA or database export. SHA-256 `b7f4aca69a8ecf1a4d189bc4ee5a9c7c68df054956dbb92176b170dc05ea1f80`.
 - PREPARED_NOT_ACTIVATED: Fracta2 `/tmp/pertitellu-publication.Hp8QSTpy`; composed Caddy syntax checked via adapt; owner script bash syntax checked and input manifest verified. Owner script SHA-256 `7aa2f820a1a49a1ad0e8e07355b2b5923ca6539c5cb954d1710e160e27767128`. It refuses conflicting existing releases/routes and installs only the documentary release and two dedicated vhosts. Privileged activation remains with the owner, then verify HTTPS exact bytes, health backend_ready:false, API 503, hidden SPA assets 404, HTTP redirect and neighboring hosts. No live Caddy changes or Supabase mutations at this checkpoint.
+
+
+## Publication de travail déléguée — pilote PrivAI (2026-12-16)
+
+Le raccordement réutilise le broker privilégié Cogentia et le noyau d'activation
+existant. La requête `living-book.publish` ne contient que le Livre, la release,
+le reçu SHA-256 et la release courante attendue. La correspondance avec le
+domaine et le répertoire est déterminée par une politique locale protégée,
+enrôlée par le propriétaire ; le client ne fournit ni commande ni chemin
+privilégié. Le premier périmètre est PrivAI, en préparation uniquement.
+
+La préparation canonique CI/CD peut être invoquée avec `--book privai --publish`.
+Elle produit le candidat directement dans `/var/lib/cogentia-publication/inbox`.
+Le client rend le candidat lisible par son propriétaire de site. Le broker
+vérifie sous ubuntu, active sous www-data et vérifie le HTTPS et persiste le
+reçu sous ubuntu. Les éditions gelées doivent rester strictement identiques.
+Le client élimine le candidat après vérification du reçu durable. En cas de
+doute sur l'effet, conserver le candidat et réconcilier l'état avant de relancer.
+L'activation est idempotente et ne crée pas de nouveau site.
+
+L'autorité de ce pilote est le rôle local explicitement délégué par le
+propriétaire du noeud, comme pour le déploiement des services : ce n'est pas
+un grant COP signé automatiquement. Le mandat de publication ordinaire
+demeure applicable aux sources publiques ; ce contrôle local n'atteste pas
+à lui seul la provenance éditoriale des octets. L'installation initiale
+du programme et de la politique est réservée au propriétaire. Aucun droit
+générique sudo, DNS, changement de vhost ou gel d'édition n'est accordé.
+
+Tests : `python3 -B scripts/test-publish-living-book-owner.py` et
+`python3 -B scripts/test-activate-living-book-release.py`.

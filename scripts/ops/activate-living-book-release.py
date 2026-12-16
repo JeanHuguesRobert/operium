@@ -182,6 +182,11 @@ def check_current(site, releases, old, r):
     active_files = inventory(active)
     if active != releases/old or tree(active_files) != r['base_tree_sha256']:
         raise ValueError('Current changed since preparation')
+    # A working publication may not create, change or remove a frozen edition.
+    def editions(files):
+        return {n:m for n,m in files.items() if n == 'editions' or n.startswith('editions/')}
+    if editions(active_files) != editions(r['files']):
+        raise ValueError('Working release changes frozen editions')
     if r['book_id'] == 'capable':
         for name, info in active_files.items():
             if name in ('book.html', 'book.pdf', 'book.epub') or name.startswith('editions/'):
