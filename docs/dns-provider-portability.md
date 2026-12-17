@@ -75,6 +75,22 @@ to verify both hosts over HTTP and HTTPS, each reaching the Museum in one
 redirect with a final HTTP 200. At that time the Fracta2 default resolver
 still cached the old Gandi records with about 104 minutes of TTL remaining.
 
+## FractaVolta public delegation reconciliation — 2026-12-17
+
+Cloudflare and Google public resolvers both returned
+`josephine.ns.cloudflare.com` and `viddy.ns.cloudflare.com` as nameservers
+for `fractavolta.com`. Both nameservers answered authoritatively for the
+zone. The apex MX records still point to Gandi
+(`10 spool.mail.gandi.net`, `50 fb.mail.gandi.net`). The
+[reconciliation profile](../profiles/dns-reconciliation.v1.json) now marks
+Cloudflare DNS as active and keeps the November staging checkpoint as history.
+The delegation check does not date the cutover or verify record parity,
+mail delivery, registrar account state, or rollback readiness.
+
+The November cutover plan below is historical for this domain. Any future
+mail change starts from the current Cloudflare zone and a fresh authenticated
+inventory of the forwarding rules.
+
 ## 3Code-triggered email migration resumption — 2026-11-19
 
 **Principal direction:** create the inbound alias

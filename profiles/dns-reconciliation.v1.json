@@ -3,7 +3,7 @@
   "observed_at": "2026-11-13",
   "source": {
     "kind": "incremental-reconciliation-and-principal-decision",
-    "reference": "Operium #37 and Inseme #59; 2026-11-13 abandonment of lepp.fr; provider-side 2026-11-13 checkpoint; 2026-11-19 public authoritative DNS recheck and requested, unprovisioned 3code alias"
+    "reference": "Operium #37 and Inseme #59; 2026-11-13 abandonment of lepp.fr; provider-side 2026-11-13 checkpoint; 2026-11-19 public authoritative DNS recheck and requested, unprovisioned 3code alias; 2026-12-17 fractavolta.com public delegation and MX recheck"
   },
   "domains": [
     {
@@ -60,22 +60,31 @@
     {
       "domain": "fractavolta.com",
       "registrar": "Gandi",
-      "expected_authoritative_dns": "Gandi",
-      "expected_nameserver_suffix": "gandi.net",
-      "migration_state": "pending",
+      "expected_authoritative_dns": "Cloudflare",
+      "expected_nameserver_suffix": "cloudflare.com",
+      "migration_state": "active",
       "dnssec_state": "not_observed",
       "mail": {
         "mode": "gandi-forwarding",
         "forwarding_address_count": 10,
         "desired_mode": "cloudflare-email-routing",
-        "inventory_state": "last_documented_2026-11-13_requires_authenticated_reread"
+        "inventory_state": "last_documented_2026-11-13_requires_authenticated_reread",
+        "apex_mx_observed_at": "2026-12-17",
+        "apex_mx_observed": [
+          "10 spool.mail.gandi.net",
+          "50 fb.mail.gandi.net"
+        ]
       },
       "https_hosts": [
         "fractavolta.com",
         "www.fractavolta.com"
       ],
-      "notes": "Read-only public authority: Gandi DNS remains active. On 2026-11-13, the owner's operator session created a new Cloudflare DNS zone (pending) and staged 40/40 eligible source records with exact type/FQDN/priority/content parity; all DNS-only. Gandi's current 43 RRsets / 47 DNS values include 2 apex Gandi MX and 5 legacy SRV excluded from the target zone. The Gandi forwarding inventory is 10 aliases to one external operator destination, verified on the existing Cloudflare account. Exactly 1 of the 10 explicit Cloudflare forwarding rules is created; Cloudflare Email Routing remains disabled/unconfigured and root Cloudflare MX/SPF/DKIM are not onboarded. An attempted remaining-rule batch was blocked; independent read-back confirmed no further rules. NO NS delegation change, NO apex MX cutover, NO email sent. Do not declare complete; follow Operium #37 checkpoint 2026-11-13.",
-      "observed_at": "2026-11-13"
+      "notes": "On 2026-12-17 Cloudflare and Google public resolvers agreed on Cloudflare delegation, and both Cloudflare authorities served the zone. Apex MX still routes to Gandi. The cutover date, registrar account state, provider-side record parity, mail rules, and rollback readiness were not reverified.",
+      "observed_at": "2026-12-17",
+      "previous_checkpoint": {
+        "observed_at": "2026-11-13",
+        "notes": "Read-only public authority: Gandi DNS remains active. On 2026-11-13, the owner's operator session created a new Cloudflare DNS zone (pending) and staged 40/40 eligible source records with exact type/FQDN/priority/content parity; all DNS-only. Gandi's current 43 RRsets / 47 DNS values include 2 apex Gandi MX and 5 legacy SRV excluded from the target zone. The Gandi forwarding inventory is 10 aliases to one external operator destination, verified on the existing Cloudflare account. Exactly 1 of the 10 explicit Cloudflare forwarding rules is created; Cloudflare Email Routing remains disabled/unconfigured and root Cloudflare MX/SPF/DKIM are not onboarded. An attempted remaining-rule batch was blocked; independent read-back confirmed no further rules. NO NS delegation change, NO apex MX cutover, NO email sent. Do not declare complete; follow Operium #37 checkpoint 2026-11-13."
+      }
     }
   ],
   "retired_domains": [
@@ -103,5 +112,5 @@
       "replacement_zone": "baronsmariani.org"
     }
   ],
-  "public_dns_last_checked_at": "2026-11-19"
+  "public_dns_last_checked_at": "2026-12-17"
 }
