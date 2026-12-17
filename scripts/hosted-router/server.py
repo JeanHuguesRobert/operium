@@ -243,9 +243,25 @@ class Handler(BaseHTTPRequestHandler):
             if tls is not None:
                 tls.close()
 
+def notify_ready():
+    """Notify systemd only after startup prerequisites are satisfied."""
+    address = os.environ.get('NOTIFY_SOCKET')
+    if not address:
+        return
+    if address.startswith('@'):
+        address = '\0' + address[1:]
+    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as notifier:
+        notifier.sendto(b'READY=1', address)
+
+
 if __name__ == '__main__':
     host=os.environ.get('HOSTED_ROUTER_BIND','127.0.0.1')
     port=int(os.environ.get('HOSTED_ROUTER_PORT','8768'))
     if host != '127.0.0.1':
         raise SystemExit('refusing non-loopback bind')
-    ThreadingHTTPServer((host,port),Handler).serve_forever()
+    # Validate without logging registry contents. Per-request reload remains
+    # authoritative, including changes made after readiness.
+    load_registry(REGISTRY)
+    with ThreadingHTTPServer((host,port),Handler) as server:
+        notify_ready()
+        server.serve_forever()
