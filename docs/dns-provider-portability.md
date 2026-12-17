@@ -125,6 +125,82 @@ Fracta2 resolver now returned Cloudflare addresses for both names. All
 four ordinary HTTP and HTTPS probes reached the Museum in a single redirect
 with a final HTTP 200.
 
+
+### Update an existing Cloudflare redirect from Fracta2
+
+The example below previews a destination change for **Forward Barons Mariani
+to the Museum**. It checks the current destination before preparing a
+single-rule PATCH and carries forward the existing matching expression,
+status, query handling and rule order. Use the existing destination as
+both values for a read-only connectivity check. For an authorized change,
+set the two values to the observed and intended URLs, review the preview,
+then change `REDIRECT_APPLY=0` to `REDIRECT_APPLY=1` and rerun. Keep the
+observed URL for a possible return operation.
+
+```sh
+REDIRECT_CURRENT=https://museum.baronsmariani.org/ \
+REDIRECT_TARGET=https://museum.baronsmariani.org/ \
+REDIRECT_APPLY=0 node --env-file=/srv/cogentia/secrets/guide.env --input-type=module - <<'JS'
+const { SUPABASE_URL, VITE_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY: key,
+  REDIRECT_CURRENT, REDIRECT_TARGET, REDIRECT_APPLY } = process.env
+const vault = new URL(SUPABASE_URL || VITE_SUPABASE_URL)
+if (vault.origin !== 'https://ndiysuhzmztatpxbkezn.supabase.co' || !key)
+  throw Error('Expected the JHN runtime configuration')
+const keys = 'cloudflare_api_token,cloudflare_api_key,cloudflare_email'
+const response = await fetch(vault.origin + '/rest/v1/instance_config?select=key,value&key=in.(' + keys + ')', {
+  headers: { apikey: key, Authorization: 'Bearer ' + key },
+  signal: AbortSignal.timeout(12000),
+})
+if (!response.ok) throw Error('JHN vault HTTP ' + response.status)
+const credentials = Object.fromEntries((await response.json()).map(row => [row.key, row.value]))
+const token = credentials.cloudflare_api_token || credentials.cloudflare_api_key
+if (!token) throw Error('Cloudflare credential missing')
+const headers = !credentials.cloudflare_api_token && credentials.cloudflare_email
+  ? { 'X-Auth-Email': credentials.cloudflare_email, 'X-Auth-Key': token }
+  : { Authorization: 'Bearer ' + token }
+
+async function cf(path, method = 'GET', body) {
+  const res = await fetch('https://api.cloudflare.com/client/v4' + path, {
+    method, headers: { ...headers, 'Content-Type': 'application/json' },
+    body: body && JSON.stringify(body), signal: AbortSignal.timeout(12000),
+  })
+  const data = await res.json()
+  if (!res.ok || !data.success) throw Error('Cloudflare HTTP ' + res.status)
+  return data.result
+}
+
+if (new URL(REDIRECT_TARGET).protocol !== 'https:') throw Error('Expected an HTTPS target')
+if (!['0', '1'].includes(REDIRECT_APPLY)) throw Error('Expected REDIRECT_APPLY=0 or 1')
+const zones = await cf('/zones?name=baronsmariani.org&status=active')
+if (zones.length !== 1 || zones[0].name !== 'baronsmariani.org') throw Error('Unexpected zone')
+const zone = '/zones/' + zones[0].id
+const entry = zone + '/rulesets/phases/http_request_dynamic_redirect/entrypoint'
+const ruleset = await cf(entry)
+const rule = ruleset.rules.find(item => item.id === '37eaf7a3d2804580b342a3ba034022c4')
+if (!rule?.enabled || rule.action !== 'redirect' ||
+    rule.expression !== '(http.host in {"baronsmariani.org" "www.baronsmariani.org"})' ||
+    rule.action_parameters?.from_value?.target_url?.value !== REDIRECT_CURRENT)
+  throw Error('Redirect changed since the expected state')
+const { action, action_parameters, expression, description, enabled, ref } = rule
+action_parameters.from_value.target_url.value = REDIRECT_TARGET
+console.log(JSON.stringify({ rule: description, current: REDIRECT_CURRENT,
+  target: REDIRECT_TARGET, apply: REDIRECT_APPLY === '1' }))
+if (REDIRECT_APPLY === '1' && REDIRECT_TARGET !== REDIRECT_CURRENT) {
+  await cf(zone + '/rulesets/' + ruleset.id + '/rules/' + rule.id, 'PATCH',
+    { action, action_parameters, expression, description, enabled, ref })
+  const result = (await cf(entry)).rules.find(item => item.id === rule.id)
+  if (result?.action_parameters?.from_value?.target_url?.value !== REDIRECT_TARGET)
+    throw Error('Redirect read-back mismatch')
+  console.log('Redirect target verified by provider read-back')
+}
+JS
+```
+
+After an update, check the first response and then follow it over HTTP and
+HTTPS for both names. To restore the previous destination, use the same
+procedure with the current and target URLs reversed. For initial rule
+creation, use Cloudflare's [Single Redirect API procedure](https://developers.cloudflare.com/rules/url-forwarding/single-redirects/create-api/).
+
 ## FractaVolta public delegation reconciliation — 2026-12-17
 
 Cloudflare and Google public resolvers both returned
