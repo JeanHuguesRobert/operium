@@ -34,6 +34,50 @@ provenance:
 
 # DNS Provider Portability and Reversible Migration
 
+## FractaNet DNS operations
+
+| Operator question | Where to look |
+|---|---|
+| How does a node resolve a peer name inside the mesh? | [FractaNet mesh and MagicDNS](fractanet-mesh.md#tailnet-naming-observed-2026-07-04) |
+| Who answers for a public domain, and which state do we expect? | [Public reconciliation profile](../profiles/dns-reconciliation.v1.json) and [live reconciliation](#read-only-public-reconciliation) |
+| Which edge and origin serve a public name? | [Fracta2 service inventory and live audit](fracta2-public-hosts-reconciliation-2026-11-10.md#inventory-by-service-not-just-hostname) |
+| Where do I make a public DNS or redirect change? | [Cloudflare from Fracta2](#preferred-cloudflare-configuration-route--fracta2-2026-12-16) and [provider-neutral change procedure](#provider-neutral-operations) |
+| Where do I verify mail routing? | [Inbound mail forwarding verification](inbound-mail-forwarding-verification.md) |
+| Where is the original Gandi zone inventory? | [Historical FractaVolta zone snapshot](fractavolta-dns.md) |
+
+### Diagnose resolution and service reachability
+
+For a mesh hostname, run `getent hosts <node-name>` on a Linux mesh client,
+and use `tailscale status` to check peer visibility. For public names,
+run the following from the Operium checkout. Replace the example zone and
+host with the ones under investigation.
+
+```sh
+node bin/operium.js dns reconcile --manifest profiles/dns-reconciliation.v1.json
+zone=baronsmariani.org
+host=www.baronsmariani.org
+dig @1.1.1.1 +short NS "$zone"
+for ns in $(dig @1.1.1.1 +short NS "$zone"); do
+  for rrtype in A AAAA CNAME; do
+    dig @"$ns" +norecurse +noall +answer "$host" "$rrtype"
+  done
+done
+dig +noall +answer "$host" A
+for scheme in http https; do
+  curl -sS -L --max-time 10 -o /dev/null \
+    -w '%{http_code} redirects=%{num_redirects} final=%{url_effective}\n' \
+    "$scheme://$host/"
+done
+```
+
+Compare the configured target with authoritative answers and the node's
+resolver. When the authority already serves the expected record and the
+node still sees the previous answer, record its remaining TTL. For an
+independent HTTPS probe, use `curl --resolve "$host:443:$ip"` with an IP
+from the verified answer, keeping the hostname and TLS verification.
+Repeat the ordinary request after cache expiry. For a redirect, check the
+first response's `Location` and the final URL and status.
+
 ## Preferred Cloudflare configuration route — Fracta2 (2026-12-16)
 
 Use the Cloudflare API from the authorized Fracta2 operator process first
@@ -74,6 +118,12 @@ Invocation `9d0b9152-9bd0-4abb-84cc-ae2d8b975b06` used those addresses
 to verify both hosts over HTTP and HTTPS, each reaching the Museum in one
 redirect with a final HTTP 200. At that time the Fracta2 default resolver
 still cached the old Gandi records with about 104 minutes of TTL remaining.
+
+On 2026-12-17 at 08:43 CET, invocation
+`1f4a762e-d0f7-4ce6-8f1b-5c950272232a` confirmed that the default
+Fracta2 resolver now returned Cloudflare addresses for both names. All
+four ordinary HTTP and HTTPS probes reached the Museum in a single redirect
+with a final HTTP 200.
 
 ## FractaVolta public delegation reconciliation — 2026-12-17
 

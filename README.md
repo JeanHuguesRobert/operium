@@ -68,7 +68,7 @@ decisions/    Architecture Decision Records
 - [`docs/fracta-trust-perimeter.md`](docs/fracta-trust-perimeter.md) defines fracta SSH access, the trust boundary, `guide.env` secrets (never GitHub), and Inox retrieval routing.
 - [`research/fractanet-resumption-2026-07.md`](research/fractanet-resumption-2026-07.md) is the cross-repo pause/resume handoff for Fractanet, Packet Attractor, and Phase 4 retrieval.
 - [`docs/fractanet-mesh.md`](docs/fractanet-mesh.md) records the live Tailscale + SSH mesh, Phase 1 blackboard, and inox-serve wiring (July 2026).
-- [`docs/fractavolta-dns.md`](docs/fractavolta-dns.md) records the Gandi DNS zone — fracta OCI IP, service CNAMEs, mail, apex GitHub Pages.
+- [FractaNet DNS operations](docs/dns-provider-portability.md#fractanet-dns-operations) connects mesh naming, public DNS authority, public service routing, and live verification.
 - [`docs/operium-cli.md`](docs/operium-cli.md) — `operium up` CLI and `operium.up.v1` JSON schema.
 - [`docs/fracta-calendar.md`](docs/fracta-calendar.md) — FractaCalendar projection of temporal obligations (issue #29).
 - [`docs/operium-wip.md`](docs/operium-wip.md) — GitHub-backed WIP handoff/resume for PC, Termux and `fracta`.
