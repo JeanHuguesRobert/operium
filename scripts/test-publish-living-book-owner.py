@@ -42,6 +42,20 @@ class PublicationTests(unittest.TestCase):
             self.assertEqual([(u,mode) for u,mode,_ in calls],[('ubuntu','--check'),('www-data','--activate'),('ubuntu','--verify-live')])
             self.assertIn(str(m.INBOX/REQ['release']),calls[0][2])
             self.assertIn('privai.acorsica.org',calls[1][2])
+    def test_composed_adapter_is_explicit(self):
+        descriptor={'origin_slug':'capable','canonical_host':'capable.acorsica.org',
+                    'composition_adapter':'prepare-capable-composed-release'}
+        self.assertTrue(m.policy_valid({**POL,'books':{**POL['books'],'capable':descriptor}},1001))
+        self.assertFalse(m.policy_valid({**POL,'books':{'capable':DESC}},1001))
+        self.assertFalse(m.policy_valid({**POL,'books':{'other':descriptor}},1001))
+        req={**REQ,'book_id':'capable','release':'capable-work-'+'a'*64}
+        self.assertTrue(m.request_valid(req))
+        self.assertFalse(m.request_valid({**req,'release':'capable-resources-'+'a'*64}))
+        calls,run=self.fixture()
+        # The fixture returns PrivAI's receipt, so the final identity check refuses it.
+        self.assertFalse(m.publish(req,lambda b:descriptor,run)['ok'])
+        self.assertIn('--composition-adapter',calls[1][2])
+        self.assertEqual(calls[1][0],'www-data')
     def test_no_authority_no_worker(self):
         calls,run=self.fixture()
         self.assertFalse(m.publish(REQ,lambda b:False,run)['ok'])

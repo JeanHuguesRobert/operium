@@ -492,3 +492,21 @@ générique sudo, DNS, changement de vhost ou gel d'édition n'est accordé.
 
 Tests : `python3 -B scripts/test-publish-living-book-owner.py` et
 `python3 -B scripts/test-activate-living-book-release.py`.
+
+
+### Convergence de Capable — adaptateur de composition
+
+Le profil de Capable conserve `prepare-capable-composed-release` : les
+formats en préparation, le reçu public v2 et les ressources sont composés
+avant l'activation. Le broker n'accepte cette variante que pour le descripteur
+exact enrôlé par le propriétaire. Le noyau commun vérifie l'inventaire,
+préserve les trois formats durables et les éditions gelées et utilise
+le verrou historique, transféré à www-data lors de la migration.
+
+L'ancien déclencheur SSH CI devient un client de la même commande
+`prepare-living-book-ci-releases.py --latest-successful --book capable --publish`.
+Le reçu public v2 conserve l'interface utilisée par le CI historique.
+Le script propriétaire de transition retire uniquement la règle sudo dédiée
+et l'ancien exécuteur après vérification de la publication réelle.
+Cette transition n'est ni un nouveau gel ni un nouveau déployeur récurrent.
+Son état déployé doit être vérifié séparément.

@@ -201,8 +201,9 @@ def _execute(webroot, book, slug, host, old, path, receipt_sha, apply=False, *, 
     if composed:
         if (book, slug, host) != ('capable', 'capable', 'capable.acorsica.org'):
             raise ValueError('Invalid composed owner target')
-        if apply and webroot == WEBROOT and os.geteuid() != 0:
-            raise ValueError('Capable activation requires its existing root owner')
+        # Production composition uses the same site owner as ordinary releases.
+        # The legacy administrator entry point remains usable for a root-owned
+        # site only; migration of the shared lock precedes delegated publication.
     elif book == 'capable' or slug == 'capable':
         raise ValueError('Capable is owned by its existing recurrent deployer; migrate that owner first')
     r, raw, files = candidate(path, book, host, receipt_sha, composed=composed)
@@ -226,7 +227,7 @@ def _execute(webroot, book, slug, host, old, path, receipt_sha, apply=False, *, 
             releases.mkdir(mode=0o755)
         elif not releases.exists():
             raise ValueError('Competing initial site')
-    site, releases = site_directory(webroot, slug, apply and not composed)
+    site, releases = site_directory(webroot, slug, apply)
     if not apply: return result('PRECHECK_PASS', check_current(site,releases,old,r))
     lock_name = '.capable-working-deploy.lock' if composed else '.living-book-deploy.lock'
     lockfd = os.open(site/lock_name, os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW|os.O_NONBLOCK, 0o600)
@@ -301,13 +302,18 @@ def main():
     p.add_argument('--book',required=True); p.add_argument('--origin-slug',required=True); p.add_argument('--host',required=True)
     p.add_argument('--candidate',type=Path,required=True); p.add_argument('--receipt-sha256',required=True); p.add_argument('--expected-current')
     mode=p.add_mutually_exclusive_group(required=True); mode.add_argument('--check',action='store_true'); mode.add_argument('--activate',action='store_true'); mode.add_argument('--verify-live',action='store_true')
-    p.add_argument('--persist-receipt',action='store_true'); a=p.parse_args()
+    p.add_argument('--persist-receipt',action='store_true')
+    p.add_argument('--composition-adapter',choices=['prepare-capable-composed-release'])
+    a=p.parse_args()
+    if a.composition_adapter and (a.book,a.origin_slug,a.host)!=('capable','capable','capable.acorsica.org'):
+        p.error('Composition adapter target mismatch')
     if a.persist_receipt and not a.verify_live: p.error('Receipt persistence requires live verification')
     if a.verify_live:
         result=verify_live(WEBROOT,RECEIPTS,a.book,a.origin_slug,a.host,a.candidate,a.receipt_sha256,a.persist_receipt)
     else:
         if not a.expected_current: p.error('--expected-current required')
-        result=execute(WEBROOT,a.book,a.origin_slug,a.host,a.expected_current,a.candidate,a.receipt_sha256,a.activate)
+        result=(execute_capable_owner(WEBROOT,a.expected_current,a.candidate,a.receipt_sha256,a.activate)
+                if a.composition_adapter else execute(WEBROOT,a.book,a.origin_slug,a.host,a.expected_current,a.candidate,a.receipt_sha256,a.activate))
     print(json.dumps(result,sort_keys=True))
 
 

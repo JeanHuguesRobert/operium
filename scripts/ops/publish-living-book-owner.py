@@ -38,7 +38,7 @@ def request_valid(r):
             and all(isinstance(v,str) for v in r.values())
             and bool(SLUG.fullmatch(r['book_id'])) and bool(SHA.fullmatch(r['receipt_sha256']))
             and bool(CURRENT.fullmatch(r['expected_current']))
-            and bool(re.fullmatch(re.escape(r['book_id'])+r'-resources-[0-9a-f]{64}',r['release'])))
+            and bool(re.fullmatch(('capable-work-' if r['book_id']=='capable' else re.escape(r['book_id'])+'-resources-')+r'[0-9a-f]{64}',r['release'])))
 
 
 def policy_valid(p,gid):
@@ -50,11 +50,16 @@ def policy_valid(p,gid):
         return False
     slugs,hosts=set(),set()
     for b,d in p['books'].items():
-        if not (isinstance(b,str) and SLUG.fullmatch(b) and b!='capable' and isinstance(d,dict)
-                and set(d)=={'origin_slug','canonical_host'} and all(isinstance(v,str) for v in d.values())
-                and SLUG.fullmatch(d['origin_slug']) and d['origin_slug']!='capable'
-                and HOST.fullmatch(d['canonical_host']) and d['origin_slug'] not in slugs and d['canonical_host'] not in hosts):
+        if not (isinstance(b,str) and SLUG.fullmatch(b) and isinstance(d,dict)
+                and all(isinstance(v,str) for v in d.values())):
             return False
+        if b=='capable':
+            if d!={'origin_slug':'capable','canonical_host':'capable.acorsica.org',
+                   'composition_adapter':'prepare-capable-composed-release'}:return False
+        elif (set(d)!={'origin_slug','canonical_host'} or not SLUG.fullmatch(d['origin_slug'])
+              or d['origin_slug']=='capable' or not HOST.fullmatch(d['canonical_host'])):
+            return False
+        if d['origin_slug'] in slugs or d['canonical_host'] in hosts:return False
         slugs.add(d['origin_slug']);hosts.add(d['canonical_host'])
     return True
 
@@ -71,6 +76,8 @@ def publish(r, read_policy, run):
     args=['--book',r['book_id'],'--origin-slug',slug,'--host',host,
           '--expected-current',r['expected_current'],'--candidate',str(INBOX/r['release']),
           '--receipt-sha256',r['receipt_sha256']]
+    if descriptor.get('composition_adapter'):
+        args+=['--composition-adapter',descriptor['composition_adapter']]
     stage='not_dispatched'
     try:
         # The digest and bytes must first be readable and valid as the requester.

@@ -37,7 +37,7 @@ def main():
     try:host=json.loads(kernel.read_file(fd,'receipt.json'))['canonical_host']
     finally:os.close(fd)
     if not isinstance(host,str) or not owner.HOST.fullmatch(host):raise ValueError('Invalid candidate host')
-    _,raw,_=kernel.candidate(candidate,p.book,host,p.receipt_sha256)
+    _,raw,_=kernel.candidate(candidate,p.book,host,p.receipt_sha256,composed=(p.book=='capable'))
     if {x.name for x in candidate.iterdir()}!={'site','receipt.json'}:raise ValueError('Unexpected candidate entries')
     # Only the already-public candidate is shared with the existing site owner.
     # The setgid inbox supplies www-data group ownership without granting sudo.
@@ -63,7 +63,7 @@ def main():
     if (now.st_dev,now.st_ino)!=(identity.st_dev,identity.st_ino):
         raise ValueError('Candidate changed since publication')
     if (candidate/'receipt.json').read_bytes()!=raw:raise ValueError('Candidate receipt changed')
-    kernel.candidate(candidate,p.book,host,p.receipt_sha256)
+    kernel.candidate(candidate,p.book,host,p.receipt_sha256,composed=(p.book=='capable'))
     shutil.rmtree(candidate)
     print('STAGING_CLEANED')
 
