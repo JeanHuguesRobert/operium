@@ -49,8 +49,11 @@ with tempfile.TemporaryDirectory(prefix='lbf-activation-test-') as td:
     site=web/slug; releases=site/'releases'; releases.mkdir(parents=True)
     old=releases/'legacy'; old.mkdir()
     (old/'book.pdf').write_bytes(b'durable')
+    (old/'editions').mkdir(); (old/'editions/n0.pdf').write_bytes(b'frozen')
     (site/'current').symlink_to(old)
-    data={'book.pdf':b'durable','index.html':b'new','ressources/index.html':b'index'}
+    data={'index.html':b'new','ressources/index.html':b'index','editions/n0.pdf':b'frozen'}
+    for ext in ('html','pdf','epub'):
+        data['book.'+ext]=data['candidate.'+ext]=('new '+ext).encode()
     resources={'ressources/index.html':m.metadata(data)['ressources/index.html']}
     payload=m.tree(m.metadata(data)); name='capable-work-'+payload
     data['candidate-deploy.json']=json.dumps({'schema':'capable.canonical-working-deploy.v2',
@@ -63,9 +66,14 @@ with tempfile.TemporaryDirectory(prefix='lbf-activation-test-') as td:
        'status':'working-non-frozen','outcome':'RELEASE_PREPARED',
        'deployment_owner':'capable canonical working deployer','release':name,
        'tree_sha256':m.tree(meta),'base_tree_sha256':m.tree(m.inventory(old)),
-       'payload_tree_sha256':payload,'resource_files':resources,'files':meta}
+       'payload_tree_sha256':payload,'resource_files':resources,'files':meta,
+       'working_files':{n:meta[n] for n in ('book.html','book.pdf','book.epub')}}
     raw=json.dumps(r).encode(); (c/'receipt.json').write_bytes(raw); sha=m.digest(raw)
     assert m.execute_capable_owner(web,'legacy',c,sha)['activation_needed']
+    reject(lambda:m.check_current(site,releases,'legacy',{k:v for k,v in r.items() if k!='working_files'}),'undeclared working reader')
+    reject(lambda:m.check_current(site,releases,'legacy',{**r,'files':{**meta,'candidate.pdf':m.metadata({'x':b'wrong'})['x']}}),'working reader routes differ')
+    reject(lambda:m.check_current(site,releases,'legacy',{**r,'working_files':{'book.pdf':meta['book.pdf']}}),'working reader routes differ')
+    reject(lambda:m.check_current(site,releases,'legacy',{**r,'files':{**meta,'editions/n0.pdf':m.metadata({'x':b'changed'})['x']}}),'changes frozen editions')
     reject(lambda:m.execute(web,book,slug,host,'legacy',c,sha,True),'existing recurrent deployer')
     reject(lambda:m.execute_capable_owner(web,'wrong',c,sha,True),'Current changed')
     assert m.execute_capable_owner(web,'legacy',c,sha,True)['status']=='ACTIVATED_VERIFIED'

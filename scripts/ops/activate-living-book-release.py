@@ -188,10 +188,18 @@ def check_current(site, releases, old, r):
     if editions(active_files) != editions(r['files']):
         raise ValueError('Working release changes frozen editions')
     if r['book_id'] == 'capable':
-        for name, info in active_files.items():
-            if name in ('book.html', 'book.pdf', 'book.epub') or name.startswith('editions/'):
-                if r['files'].get(name) != info:
-                    raise ValueError('Composed release changes durable edition: '+name)
+        # Legacy receipts preserve the old reader trio. New receipts may
+        # replace it only with a complete, byte-identical working reader.
+        names = {'book.html', 'book.pdf', 'book.epub'}
+        if 'working_files' in r:
+            working = r['working_files']
+            if (not isinstance(working, dict) or set(working) != names
+                    or any(r['files'].get(n) != working[n]
+                           or r['files'].get('candidate'+n[4:]) != working[n]
+                           for n in names)):
+                raise ValueError('Composed working reader routes differ')
+        elif any(r['files'].get(n) != active_files.get(n) for n in names):
+            raise ValueError('Composed release changes undeclared working reader')
     return True
 
 
