@@ -6,16 +6,17 @@ After=network-online.target
 [Service]
 Type=simple
 DynamicUser=yes
-StateDirectory=acorsica-identity
-StateDirectoryMode=0700
 UMask=0077
 WorkingDirectory=/srv/cogentia/repos/acorsica.org/identity/service
 Environment=NODE_ENV=production
-Environment=IDENTITY_DATABASE=/var/lib/acorsica-identity/identity.sqlite
+Environment=IDENTITY_AUTH_DATABASE_URL_FILE=%d/auth-database-url
+Environment=IDENTITY_REGISTRY_DATABASE_URL_FILE=%d/registry-database-url
 Environment=IDENTITY_SECRET_FILE=%d/identity-secret
 Environment=IDENTITY_SMTP_URL_FILE=%d/smtp-url
 EnvironmentFile=/etc/acorsica-identity/identity.env
 LoadCredential=identity-secret:/etc/acorsica-identity/identity-secret
+LoadCredential=auth-database-url:/etc/acorsica-identity/auth-database-url
+LoadCredential=registry-database-url:/etc/acorsica-identity/registry-database-url
 LoadCredential=smtp-url:/etc/acorsica-identity/smtp-url
 ExecStart=/usr/local/bin/node server.mjs
 Restart=on-failure
