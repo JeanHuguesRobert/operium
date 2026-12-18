@@ -65,3 +65,18 @@ test('work observation relays GET only to the existing canonical Principal trans
  assert.equal(calls,0);
  assert.equal((await handler(new Request(origin+path,{headers}))).status,200);assert.equal(calls,1);
 });
+
+test('notebook GET preserves the query; the canonical service owns its semantics',async()=>{
+ const path='/api/cop/principal-consent/work-observation',headers={authorization:'Bearer owner-long-token'};
+ let calls=0;
+ const handler=createLocalConsentProxy({fetchImpl:async(url,opts)=>{
+  calls++;assert.equal(url,'http://127.0.0.1:8796'+path+'?notebook=orders');
+  assert.equal(opts.method,'GET');assert.equal(opts.headers.host,'jhn.baronsmariani.org');
+  return Response.json({schema:'cogentia.nasa.work/v1',notebook:'orders',items:[]});
+ }});
+ assert.equal((await handler(new Request(origin+path+'?notebook=orders'))).status,401);
+ for(const q of ['?notebook=orders&identity_ref=agent:jhn','?notebook=orders&notebook=work','?x=1'])
+  assert.equal((await handler(new Request(origin+path+q,{headers}))).status,404);
+ assert.equal((await handler(new Request(origin+path+'?notebook=orders',{headers}))).status,200);
+ assert.equal(calls,1);
+});
