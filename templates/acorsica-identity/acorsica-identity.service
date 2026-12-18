@@ -1,0 +1,29 @@
+[Unit]
+Description=Acorsica identity provider (Better Auth, OAuth/OIDC/CIMD)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=acorsica-identity
+StateDirectoryMode=0700
+UMask=0077
+WorkingDirectory=/srv/cogentia/repos/acorsica.org/identity/service
+Environment=NODE_ENV=production
+Environment=IDENTITY_DATABASE=/var/lib/acorsica-identity/identity.sqlite
+Environment=IDENTITY_SECRET_FILE=%d/identity-secret
+Environment=IDENTITY_SMTP_URL_FILE=%d/smtp-url
+EnvironmentFile=/etc/acorsica-identity/identity.env
+LoadCredential=identity-secret:/etc/acorsica-identity/identity-secret
+LoadCredential=smtp-url:/etc/acorsica-identity/smtp-url
+ExecStart=/usr/local/bin/node server.mjs
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

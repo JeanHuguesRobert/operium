@@ -1,0 +1,12 @@
+# Candidate direct HTTPS edge on Fracta2. Not an active vhost.
+http://id.acorsica.org {
+	redir https://id.acorsica.org{uri} 308
+}
+https://id.acorsica.org {
+	request_body {
+		max_size 64KB
+	}
+	reverse_proxy 127.0.0.1:8769 {
+		header_up Host id.acorsica.org
+	}
+}
