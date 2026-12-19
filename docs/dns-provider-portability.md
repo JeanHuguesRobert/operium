@@ -45,6 +45,28 @@ provenance:
 | Where do I verify mail routing? | [Inbound mail forwarding verification](inbound-mail-forwarding-verification.md) |
 | Where is the original Gandi zone inventory? | [Historical FractaVolta zone snapshot](fractavolta-dns.md) |
 
+### Check public web services from Fracta2
+
+Run from the Operium checkout with the adjacent Barons-Mariani checkout:
+
+```sh
+node scripts/ops/check-public-web.mjs
+```
+
+[The web profile](../profiles/public-web.json) records published book IDs,
+public services, redirect destinations and sites awaiting publication.
+Book hostnames come from the Living Book publication profiles. Add a book ID
+when deployment evidence confirms publication. The command keeps checking
+published books even if a local vhost disappears.
+
+The JSON output lists each expected and observed HTTP result, pending
+publications and unclassified names found in the default Fracta2 Caddy
+configuration paths. Caddy declarations are discovery evidence. This
+command does not enumerate DNS zones or inspect authenticated browser
+sessions. A nonzero exit indicates a failed published endpoint or a probe
+execution error. Pending publications and unclassified names are listed
+for review. Run manually before using this inventory for scheduled checks.
+
 ### Diagnose resolution and service reachability
 
 For a mesh hostname, run `getent hosts <node-name>` on a Linux mesh client,

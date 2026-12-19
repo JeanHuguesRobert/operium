@@ -1,0 +1,80 @@
+{
+  "published_books": [
+    "1755",
+    "rise-and-fall",
+    "musee",
+    "school",
+    "commons",
+    "institut",
+    "privai",
+    "napoleon",
+    "village",
+    "diaspora",
+    "suicide-corse",
+    "orta",
+    "capable",
+    "corti",
+    "2038"
+  ],
+  "endpoints": {
+    "https://acorsica.org/": {
+      "status": 200
+    },
+    "https://fractavolta.com/": {
+      "status": 200
+    },
+    "https://www.fractavolta.com/": {
+      "status": 200
+    },
+    "https://fracta.fractavolta.com/": {
+      "status": 200
+    },
+    "https://jhn.baronsmariani.org/": {
+      "status": 200
+    },
+    "https://oleole.acorsica.org/": {
+      "status": 200
+    },
+    "https://services.acorsica.org/": {
+      "status": 200
+    },
+    "http://baronsmariani.org/": {
+      "status": 302,
+      "location": "https://museum.baronsmariani.org/",
+      "destination_status": 200
+    },
+    "https://baronsmariani.org/": {
+      "status": 302,
+      "location": "https://museum.baronsmariani.org/",
+      "destination_status": 200
+    },
+    "http://www.baronsmariani.org/": {
+      "status": 302,
+      "location": "https://museum.baronsmariani.org/",
+      "destination_status": 200
+    },
+    "https://www.baronsmariani.org/": {
+      "status": 302,
+      "location": "https://museum.baronsmariani.org/",
+      "destination_status": 200
+    },
+    "https://diaspora.acorsica.org/": {
+      "status": 302,
+      "location": "https://diaspora.acorsica.org/web/index.html",
+      "destination_status": 200
+    },
+    "https://browser.fractavolta.com/": {
+      "status": 401
+    },
+    "https://cogentia.acorsica.org/": {
+      "status": 200,
+      "contains": "Cogentia — Devenir davantage capable"
+    }
+  },
+  "pending": {
+    "pertitellu.baronsmariani.org": "prepared",
+    "autonomia.baronsmariani.org": "publication unconfirmed",
+    "rossignol.baronsmariani.org": "publication unconfirmed",
+    "rialzu.acorsica.org": "publication unconfirmed"
+  }
+}
