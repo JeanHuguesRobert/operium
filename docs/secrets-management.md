@@ -59,6 +59,14 @@ live rotation. See research index “Secrets” section (OP-BUG-005).
 
 ## Architecture
 
+### Durable custody and replaceable runtime copies — Principal clarification (2026-12-19)
+
+The Principal selects the Vault of Agent John (`instance_config` in Supabase JHN) as the current durable locality for the secrets required to reconstruct John's services. Fracta2 is a replaceable FractaNode: its environment files are runtime materializations, not the only recoverable source of crucial secrets. Keep the scope local to the governed agent/instance; do not make John's Vault a universal secret store for all Fractanet localities. Use the existing Vault and projection tools, not a second secret-management product. No general requirement to retain disposable, independently regenerable credentials or every intermediate state.
+
+This is the target custody direction, not a claim that the current dual-authority implementation has already converged. The historical workflow below still describes the actual current tooling: do not automatically push a possibly stale workstation or Fracta2 `.env` over the Vault. Reconcile aliases, consumers and recovery needs before changing the direction of an existing projection. Keep the minimal independent owner bootstrap route needed to reach the Vault (the ThinkPad already has a working independent JHN access path, demonstrated by COP journal restoration). For non-secret configuration, prefer existing versioned declarations or instance configuration; avoid treating a secret file as the sole recovery manifest.
+
+Reality observation 2026-12-19: the JHN Vault has 48 entries marked secret, 46 populated; the two empty entries are legacy Anthropic credentials. The active service environment inventory exposes some names not present under those exact names in `instance_config`, including ONA read/admin/peer credentials, owner and blackboard access credentials. An absent matching name is not proof of absent recoverable custody: resolve the existing aliases (notably the gateway bearer) and regeneration paths before storing anything. The ONA extra-job declaration also lacks an exact-name Vault entry; its recoverability belongs to configuration, not secret custody. Protected hosted-browser and Stalwart runtime files were not inspected. No secret values were returned by the audit, copied, rotated or deleted. Next: qualify the smallest required recovery set, including these local service dependencies, and materialize it on demand using existing Operium facilities. Coordinate under [Operium #21](https://github.com/JeanHuguesRobert/operium/issues/21) and the existing node-bootstrap work.
+
 ### Dual authority (why two “sources of truth”)
 
 | Surface | Authority | Why |
