@@ -132,14 +132,12 @@ for this hostname in the monitoring inventory.
 
 Fracta2 Caddy declares this hostname. Its Guide and MCP facade is
 described in the [public edge deployment record](fracta2-public-hosts-reconciliation-2026-11-10.md#acceptance-criteria-after-privileged-install).
-The public monitoring profile has yet to declare the expected endpoint
-and response for this facade.
+The monitoring profile checks the root redirect and the Guide health JSON, including the live daemon context API identity and positive health. The remote Cogentia peer watchdog uses the same Guide contract for independent network observation (Operium #90). HTTP 200 alone is insufficient.
 
 #### cop-fractavolta-com
 
 Fracta2 Caddy declares this hostname. The [public edge deployment record](fracta2-public-hosts-reconciliation-2026-11-10.md#acceptance-criteria-after-privileged-install)
-lists `/cop/health` as its service check. The public monitoring profile
-has yet to declare its expected response.
+lists `/cop/health` as its service check. The monitoring profile verifies the root redirect and the COP-specific JSON contract: ok, online status and cognitive packet protocol. No privileged daemon routes are exposed.
 
 ### Diagnose resolution and service reachability
 

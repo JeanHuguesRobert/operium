@@ -69,6 +69,33 @@
     "https://cogentia.acorsica.org/": {
       "status": 200,
       "contains": "Cogentia — Devenir davantage capable"
+    },
+    "https://cogentia.fractavolta.com/": {
+      "status": 302,
+      "location": "https://cogentia.fractavolta.com/guide/",
+      "destination_status": 200
+    },
+    "https://cop.fractavolta.com/": {
+      "status": 302,
+      "location": "https://cogentia.fractavolta.com/guide/",
+      "destination_status": 200
+    },
+    "https://cogentia.fractavolta.com/guide/health": {
+      "status": 200,
+      "json_equals": {
+        "service": "fractavolta-guide",
+        "ok": true,
+        "context.daemon.service": "cogentia-context-gateway",
+        "context.daemon.ok": true
+      }
+    },
+    "https://cop.fractavolta.com/cop/health": {
+      "status": 200,
+      "json_equals": {
+        "ok": true,
+        "status": "online",
+        "protocol": "cognitive_packet.v0"
+      }
     }
   },
   "pending": {

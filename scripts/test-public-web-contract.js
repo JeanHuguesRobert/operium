@@ -1,0 +1,12 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { probe } from './ops/check-public-web.mjs'
+const url='https://example.test/guide/health'
+const expected={status:200,json_equals:{ok:true,'context.daemon.ok':true}}
+const run=(body,status=200)=>probe(url,expected,async()=>new Response(JSON.stringify(body),{status}))
+test('semantic health success',async()=>assert.equal((await run({ok:true,context:{daemon:{ok:true}}})).ok,true))
+test('HTTP 200 negative health fails',async()=>assert.equal((await run({ok:true,context:{daemon:{ok:false}}})).ok,false))
+test('missing nested field fails',async()=>assert.equal((await run({ok:true})).ok,false))
+test('wrong HTTP status fails',async()=>assert.equal((await run({ok:true,context:{daemon:{ok:true}}},503)).ok,false))
+test('non JSON response fails',async()=>assert.equal((await probe(url,expected,async()=>new Response('<html>'))).ok,false))
+test('no full response body retained',async()=>{const r=await run({ok:true,context:{daemon:{ok:true}},private:'fixture'});assert.equal(JSON.stringify(r).includes('fixture'),false)})

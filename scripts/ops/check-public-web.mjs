@@ -25,19 +25,27 @@ const hosts = new Set()
   return [...hosts].sort()
 }
 
-async function probe(url, expected) {
+export async function probe(url, expected, fetchImpl = fetch) {
   const options = { redirect: 'manual', signal: AbortSignal.timeout(8000) }
   const observed = {}
   try {
-    const response = await fetch(url, options)
+    const response = await fetchImpl(url, options)
     observed.status = response.status
     if (expected.contains) observed.content_matches = (await response.text()).includes(expected.contains)
-    else await response.body?.cancel()
+    else if (expected.json_equals) {
+      try {
+        const body = await response.json()
+        observed.json_matches = Object.entries(expected.json_equals).every(([path, value]) =>
+          path.split('.').reduce((node, key) => node && Object.hasOwn(node, key) ? node[key] : undefined, body) === value)
+      } catch {
+        observed.json_matches = false
+      }
+    } else await response.body?.cancel()
     if (expected.location) {
       const location = response.headers.get('location')
       observed.location = location && new URL(location, url).href
       if (observed.status === expected.status && observed.location === expected.location) {
-        const destination = await fetch(expected.location, options)
+        const destination = await fetchImpl(expected.location, options)
         observed.destination_status = destination.status
         await destination.body?.cancel()
       }
@@ -47,7 +55,8 @@ async function probe(url, expected) {
   }
   const ok = !observed.error && observed.status === expected.status &&
     observed.location === expected.location && observed.destination_status === expected.destination_status &&
-    (!expected.contains || observed.content_matches)
+    (!expected.contains || observed.content_matches) &&
+    (!expected.json_equals || observed.json_matches === true)
   return { url, expected, observed, ok }
 }
 
