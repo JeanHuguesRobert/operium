@@ -707,7 +707,7 @@
       var unit = m.unit || (vocabAttrDef(vocab, key) && vocabAttrDef(vocab, key).unit) || null;
       html += '<div class="attr-row">' +
         '<span class="al" title="' + esc(attrTitle(key, vocab)) + '">' + esc(attrLabel(key, vocab)) + "</span>" +
-        '<span class="av" title="' + esc(String(m.value)) + '">' + esc(fmtValue(m.value, unit, key)) + "</span>" +
+        '<span class="av" title="' + esc(String(m.value)) + '">' + renderValue(m.value, unit, key) + "</span>" +
         "</div>";
     });
     return html;
@@ -760,7 +760,7 @@
         '<span class="oa" title="' + esc(title) + '">' + esc(attrLabel(key, vocab)) +
         (objShort && objShort.indexOf("service:") === 0 ? " · " + esc(objShort.replace("service:", "")) : "") +
         "</span>" +
-        '<span class="ov">' + esc(fmtValue(o.value, unit, key)) + "</span>" +
+        '<span class="ov">' + renderValue(o.value, unit, key) + "</span>" +
         '<span class="ot" title="' + esc(o.observed_at || "") + '">' + esc(relTime(o.observed_at)) + "</span>" +
         "</div>";
     });
@@ -994,6 +994,17 @@
       "<dt>Error</dt><dd>" + esc(err || "offline") + "</dd>" +
       "</dl>" +
       '<p class="muted">Fleet list may still show online if only the zoom proxy failed.</p>';
+  }
+
+  function renderValue(value, unit, key) {
+    var label = esc(fmtValue(value, unit, key));
+    if (typeof value !== "string" || !/^https?:\/\/[^\s]+$/i.test(value)) return label;
+    try {
+      var url = new URL(value);
+      return '<a href="' + esc(url.href) + '" target="_blank" rel="noopener noreferrer">' + label + '</a>';
+    } catch {
+      return label;
+    }
   }
 
   function esc(s) {
