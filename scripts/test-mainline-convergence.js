@@ -12,7 +12,8 @@ test('pilot is explicitly enabled on the owning node only',()=>{
   const jobs=(catalogueNode,hostname,env={})=>resolveNodeJobs({catalogueNode,hostname,env});
   assert.equal(jobs(node,'fracta2').find(j=>j.job_id==='convergence:mcp-cogentia').interval_ms,180000);
   assert.equal(jobs(node,'other').length,0);
-  assert.equal(jobs({...node,mainline_convergence:{enabled:false}},'fracta2').length,0);
+  assert.ok(!jobs({...node,mainline_convergence:{enabled:false}},'fracta2').some(j=>j.job_id.startsWith('convergence:')));
+  assert.equal(jobs(node,'fracta2').find(j=>j.job_id==='health:public-web').interval_ms,86_400_000);
   assert.equal(jobs(node,'fracta2',{ONA_JOBS:'0'}).length,0);
 });
 
