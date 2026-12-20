@@ -53,7 +53,7 @@ async function probe(url, expected) {
 
 const publicWebReportPath = '/var/lib/cogentia/state/public-web/latest.json'
 
-async function run(args) {
+async function run(args, { print = true } = {}) {
   const { values, positionals } = parseArgs({
     args,
     allowPositionals: true,
@@ -121,16 +121,23 @@ async function run(args) {
         transitions.push({ state: 'recovered', url: check.url })
     }
     for (const transition of transitions) console.log('operium-public-web', JSON.stringify(transition))
-  } else {
+  } else if (print) {
     console.log(json)
   }
-  return { ok: checks.every(check => check.ok), detail: { checked: checks.length, failed: checks.filter(check => !check.ok).length } }
+  return { report, ok: checks.every(check => check.ok), detail: { checked: checks.length, failed: checks.filter(check => !check.ok).length } }
+}
+
+const publicationProfile = '/srv/cogentia/repos/barons-Mariani/scripts/ops/living-book-publication-profiles.json'
+
+export async function checkPublicWebNow() {
+  const { report } = await run([publicationProfile], { print: false })
+  return report
 }
 
 export async function runScheduledHeartbeat() {
   await mkdir(resolve(publicWebReportPath, '..'), { recursive: true, mode: 0o700 })
-  return run(['/srv/cogentia/repos/barons-Mariani/scripts/ops/living-book-publication-profiles.json',
-    '--report', publicWebReportPath])
+  const { ok, detail } = await run([publicationProfile, '--report', publicWebReportPath])
+  return { ok, detail }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
