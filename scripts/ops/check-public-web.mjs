@@ -1,45 +1,17 @@
-import { readFile, readdir, rename, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises'
+import { pathToFileURL } from 'node:url'
 import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 
 const load = async path => JSON.parse(await readFile(path, 'utf8'))
-const { values, positionals } = parseArgs({
-  allowPositionals: true,
-  options: {
-    host: { type: 'string', multiple: true, default: [] },
-    url: { type: 'string', multiple: true, default: [] },
-    report: { type: 'string' },
-  },
-})
-if (positionals.length > 2) throw Error('Expected at most a publication profile and Caddy directory')
-const targeted = values.host.length > 0 || values.url.length > 0
-if (targeted && values.report) throw Error('A targeted check cannot replace the full report')
-const [publicationPath = '../barons-Mariani/scripts/ops/living-book-publication-profiles.json',
-  caddyRoot = '/etc/caddy'] = positionals
-const profile = await load(new URL('../../profiles/public-web.json', import.meta.url))
-const publication = await load(resolve(publicationPath))
-if (publication.schema !== 'living-book.publication-profiles/v1') throw Error('Unexpected publication profile')
-
-const endpoints = new Map()
-const pending = { ...profile.pending }
-for (const [id, book] of Object.entries(publication.books)) {
-  if (!book.canonical_host) throw Error('Missing canonical host for ' + id)
-  if (profile.published_books.includes(id)) endpoints.set('https://' + book.canonical_host + '/', { status: 200 })
-  else pending[book.canonical_host] = 'publication unconfirmed'
-}
-for (const id of profile.published_books) {
-  if (!publication.books[id]) throw Error('Published book missing from publication profile: ' + id)
-}
-for (const [url, expected] of Object.entries(profile.endpoints)) endpoints.set(url, expected)
-
-async function configuredHosts() {
+async function configuredHosts(caddyRoot) {
   const paths = [resolve(caddyRoot, 'Caddyfile')]
   for (const name of ['Caddyfile.d', 'fracta2-edge-https']) {
     const dir = resolve(caddyRoot, name)
     const files = await readdir(dir)
     paths.push(...files.filter(file => file.endsWith('.caddy')).map(file => resolve(dir, file)))
   }
-  const hosts = new Set()
+const hosts = new Set()
   for (const path of paths) {
     const config = await readFile(path, 'utf8')
     for (const line of config.split('\n')) {
@@ -79,42 +51,88 @@ async function probe(url, expected) {
   return { url, expected, observed, ok }
 }
 
-const hosts = targeted ? [] : await configuredHosts()
-const known = new Set([...endpoints.keys()].map(url => new URL(url).hostname))
-const unclassified = hosts.filter(host => !known.has(host) && !Object.hasOwn(pending, host))
-const checks = []
-for (const host of values.host) {
-  if (!known.has(host)) throw Error('No published endpoint for host: ' + host)
-}
-for (const url of values.url) {
-  if (!endpoints.has(url)) throw Error('No published endpoint for URL: ' + url)
-}
-const entries = [...endpoints].filter(([url]) => !targeted ||
-  values.url.includes(url) || values.host.includes(new URL(url).hostname))
-for (let index = 0; index < entries.length; index += 6) {
-  checks.push(...await Promise.all(entries.slice(index, index + 6).map(([url, expected]) => probe(url, expected))))
-}
-const report = { observed_at: new Date().toISOString(), checks,
-  pending: targeted ? {} : pending, unclassified }
-const json = JSON.stringify(report, null, 2)
-if (values.report) {
-  let previous
-  try {
-    previous = await load(values.report)
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error
+const publicWebReportPath = '/var/lib/cogentia/state/public-web/latest.json'
+
+async function run(args) {
+  const { values, positionals } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: {
+      host: { type: 'string', multiple: true, default: [] },
+      url: { type: 'string', multiple: true, default: [] },
+      report: { type: 'string' },
+    },
+  })
+  if (positionals.length > 2) throw Error('Expected at most a publication profile and Caddy directory')
+  const targeted = values.host.length > 0 || values.url.length > 0
+  if (targeted && values.report) throw Error('A targeted check cannot replace the full report')
+  const [publicationPath = '../barons-Mariani/scripts/ops/living-book-publication-profiles.json',
+    caddyRoot = '/etc/caddy'] = positionals
+  const profile = await load(new URL('../../profiles/public-web.json', import.meta.url))
+  const publication = await load(resolve(publicationPath))
+  if (publication.schema !== 'living-book.publication-profiles/v1') throw Error('Unexpected publication profile')
+
+  const endpoints = new Map()
+  const pending = { ...profile.pending }
+  for (const [id, book] of Object.entries(publication.books)) {
+    if (!book.canonical_host) throw Error('Missing canonical host for ' + id)
+    if (profile.published_books.includes(id)) endpoints.set('https://' + book.canonical_host + '/', { status: 200 })
+    else pending[book.canonical_host] = 'publication unconfirmed'
   }
-  const old = new Map((previous?.checks ?? []).map(check => [check.url, check.ok]))
-  const temp = values.report + '.' + process.pid + '.tmp'
-  await writeFile(temp, json + '\n', { mode: 0o600, flag: 'wx' })
-  await rename(temp, values.report)
-  for (const check of checks) {
-    if (!check.ok && old.get(check.url) !== false)
-      console.log('FAILED', check.url, JSON.stringify(check.observed))
-    if (check.ok && old.get(check.url) === false)
-      console.log('RECOVERED', check.url)
+  for (const id of profile.published_books) {
+    if (!publication.books[id]) throw Error('Published book missing from publication profile: ' + id)
   }
-} else {
-  console.log(json)
+  for (const [url, expected] of Object.entries(profile.endpoints)) endpoints.set(url, expected)
+
+  const hosts = targeted ? [] : await configuredHosts(caddyRoot)
+  const known = new Set([...endpoints.keys()].map(url => new URL(url).hostname))
+  const unclassified = hosts.filter(host => !known.has(host) && !Object.hasOwn(pending, host))
+  const checks = []
+  for (const host of values.host) {
+    if (!known.has(host)) throw Error('No published endpoint for host: ' + host)
+  }
+  for (const url of values.url) {
+    if (!endpoints.has(url)) throw Error('No published endpoint for URL: ' + url)
+  }
+  const entries = [...endpoints].filter(([url]) => !targeted ||
+    values.url.includes(url) || values.host.includes(new URL(url).hostname))
+  for (let index = 0; index < entries.length; index += 6) {
+    checks.push(...await Promise.all(entries.slice(index, index + 6).map(([url, expected]) => probe(url, expected))))
+  }
+  const report = { observed_at: new Date().toISOString(), checks,
+    pending: targeted ? {} : pending, unclassified }
+  const json = JSON.stringify(report, null, 2)
+  if (values.report) {
+    let previous
+    try {
+      previous = await load(values.report)
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error
+    }
+    const old = new Map((previous?.checks ?? []).map(check => [check.url, check.ok]))
+    const temp = values.report + '.' + process.pid + '.tmp'
+    await writeFile(temp, json + '\n', { mode: 0o600, flag: 'wx' })
+    await rename(temp, values.report)
+    const transitions = []
+    for (const check of checks) {
+      if (!check.ok && old.get(check.url) !== false)
+        transitions.push({ state: 'failed', url: check.url, observed: check.observed })
+      if (check.ok && old.get(check.url) === false)
+        transitions.push({ state: 'recovered', url: check.url })
+    }
+    for (const transition of transitions) console.log('operium-public-web', JSON.stringify(transition))
+  } else {
+    console.log(json)
+  }
+  return { ok: checks.every(check => check.ok), detail: { checked: checks.length, failed: checks.filter(check => !check.ok).length } }
 }
-process.exitCode = checks.every(check => check.ok) ? 0 : 1
+
+export async function runScheduledHeartbeat() {
+  await mkdir(resolve(publicWebReportPath, '..'), { recursive: true, mode: 0o700 })
+  return run(['/srv/cogentia/repos/barons-Mariani/scripts/ops/living-book-publication-profiles.json',
+    '--report', publicWebReportPath])
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  process.exitCode = (await run(process.argv.slice(2))).ok ? 0 : 1
+}

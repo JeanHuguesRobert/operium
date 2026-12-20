@@ -76,20 +76,11 @@ node scripts/ops/check-public-web.mjs --host baronsmariani.org --host www.barons
 node scripts/ops/check-public-web.mjs --url https://museum.baronsmariani.org/
 ```
 
-To schedule the full check on Fracta2, add the following line to the
-`ubuntu` crontab from an operator session with crontab write access.
-The example uses 06:20 UTC and assumes the report directory exists.
-
-```cron
-20 6 * * * cd /srv/cogentia/repos/operium && /usr/local/bin/node scripts/ops/check-public-web.mjs --report /var/lib/cogentia/state/public-web/latest.json 2>&1 | /usr/bin/logger -t operium-public-web
-```
-
-Report mode replaces the latest full JSON report atomically. The cron
-entry sends endpoint failure and recovery transitions and execution errors
-to the journal under `operium-public-web`. Successful routine checks and
-unchanged failures emit no transition. Targeted checks write to stdout.
-On 2026-12-20 the manual report succeeded, but the delegated Fracta2
-shell could not access the cron spool to install the schedule.
+On Fracta2, ONA registers `health:public-web` with a 24-hour interval.
+The job writes `/var/lib/cogentia/state/public-web/latest.json` atomically
+and logs failure and recovery transitions. The authenticated ONA portal
+serves the report at `/nasa/public-web` and `/nasa/public-web.json`.
+Targeted checks print JSON to stdout.
 
 ### Diagnose resolution and service reachability
 
