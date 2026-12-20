@@ -76,5 +76,13 @@
     "autonomia.baronsmariani.org": "publication unconfirmed",
     "rossignol.baronsmariani.org": "publication unconfirmed",
     "rialzu.acorsica.org": "publication unconfirmed"
+  },
+  "status_sources": {
+    "pertitellu.baronsmariani.org": "https://github.com/JeanHuguesRobert/operium/blob/main/docs/dns-provider-portability.md#pertitellu-baronsmariani-org",
+    "autonomia.baronsmariani.org": "https://github.com/JeanHuguesRobert/operium/blob/main/docs/dns-provider-portability.md#autonomia-baronsmariani-org",
+    "rossignol.baronsmariani.org": "https://github.com/JeanHuguesRobert/operium/blob/main/docs/dns-provider-portability.md#rossignol-baronsmariani-org",
+    "rialzu.acorsica.org": "https://github.com/JeanHuguesRobert/operium/blob/main/docs/dns-provider-portability.md#rialzu-acorsica-org",
+    "cogentia.fractavolta.com": "https://github.com/JeanHuguesRobert/operium/blob/main/docs/dns-provider-portability.md#cogentia-fractavolta-com",
+    "cop.fractavolta.com": "https://github.com/JeanHuguesRobert/operium/blob/main/docs/dns-provider-portability.md#cop-fractavolta-com"
   }
 }

@@ -82,6 +82,49 @@ and logs failure and recovery transitions. The authenticated ONA portal
 serves the report at `/nasa/public-web` and `/nasa/public-web.json`.
 Targeted checks print JSON to stdout.
 
+### Publication and classification notes
+
+These notes describe what is known about hosts outside the published
+monitoring inventory. Update the profile when publication or retirement
+is confirmed.
+
+#### pertitellu-baronsmariani-org
+
+Publication was prepared for the Corte instance. The last inventory
+probe returned a TLS error. See the [deployment checkpoint and tracking
+issue](living-books-deployment.md#2026-12-12--u-pertitellu-documentary-bootstrap-inseme-59).
+
+#### autonomia-baronsmariani-org
+
+Publication is unconfirmed in Operium. The name did not resolve during
+the inventory survey. The [Autonomia dossier](https://github.com/JeanHuguesRobert/barons-Mariani/blob/main/research/autonomia.md)
+identifies the underlying project.
+
+#### rossignol-baronsmariani-org
+
+Publication is unconfirmed in Operium. The name did not resolve during
+the inventory survey. See the [Rossignol collection entry](https://github.com/JeanHuguesRobert/barons-Mariani/blob/main/musee-mariani/collections/rossignol.md)
+for the underlying project.
+
+#### rialzu-acorsica-org
+
+Publication is unconfirmed in Operium. The name did not resolve during
+the inventory survey. No deployment checkpoint has been established
+for this hostname in the monitoring inventory.
+
+#### cogentia-fractavolta-com
+
+Fracta2 Caddy declares this hostname. Its Guide and MCP facade is
+described in the [public edge deployment record](fracta2-public-hosts-reconciliation-2026-11-10.md#acceptance-criteria-after-privileged-install).
+The public monitoring profile has yet to declare the expected endpoint
+and response for this facade.
+
+#### cop-fractavolta-com
+
+Fracta2 Caddy declares this hostname. The [public edge deployment record](fracta2-public-hosts-reconciliation-2026-11-10.md#acceptance-criteria-after-privileged-install)
+lists `/cop/health` as its service check. The public monitoring profile
+has yet to declare its expected response.
+
 ### Diagnose resolution and service reachability
 
 For a mesh hostname, run `getent hosts <node-name>` on a Linux mesh client,
