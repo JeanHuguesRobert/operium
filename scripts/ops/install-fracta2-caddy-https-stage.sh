@@ -48,7 +48,7 @@ systemctl reload caddy
 sleep 1
 [ "$(systemctl is-active caddy)" = active ]
 ss -ltn | grep -qE '[:.]443[[:space:]]'
-curl -fsS -o /dev/null --max-time 8 -H 'Host: capable.lepp.fr' http://127.0.0.1/
+curl -fsS -o /dev/null --max-time 8 -H 'Host: capable.acorsica.org' http://127.0.0.1/
 [ "$(curl -s -o /dev/null --max-time 8 -w '%{http_code}' -H 'Host: browser.fractavolta.com' http://127.0.0.1/)" = 401 ]
 trap - ERR
 printf 'INSTALLED CADDY TLS STAGE; backup=%s; HTTP remains available; 443 listener verified\n' "$backup"

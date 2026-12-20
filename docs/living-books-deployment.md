@@ -118,6 +118,10 @@ Once a CNAME record is configured in Cloudflare:
    ```
 
 
+## 2026-12-20 — Capable canonical endpoint confirmed
+
+The Principal confirms permanent retirement of `capable.lepp.fr`; do not restore it or treat its NXDOMAIN as an incident. The canonical host [capable.acorsica.org](https://capable.acorsica.org/) returned HTTPS 200 from Fracta2 for `/`, `/candidate.html`, `/en-preparation.html`, `/guide.html`, `/matrix.html`, `/n1.html`. The following November observations are historical, not current blockers.
+
 ## 2026-11-05 — Capable domain migration verification
 
 **Observed, not inferred from the deployment matrix:** From the `fracta2` node, HTTPS HEAD requests to `https://capable.acorsica.org/`, `/en-preparation.html`, and `/guide.html` returned `HTTP/2 301` with `Location: https://capable.lepp.fr/...`. The existing `village.acorsica.org` vhost served HTTP 200, confirming that the public edge was not globally unavailable. The Capable origin responds locally via Fracta2's Caddy host routing (HTTP 200, previously verified).
