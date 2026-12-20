@@ -99,8 +99,21 @@ async function run(args, { print = true } = {}) {
   for (let index = 0; index < entries.length; index += 6) {
     checks.push(...await Promise.all(entries.slice(index, index + 6).map(([url, expected]) => probe(url, expected))))
   }
+  const judgmentCases = [
+    ...Object.entries(pending)
+      .filter(([, state]) => state === 'publication unconfirmed')
+      .map(([host]) => ({ host, reason: 'publication_unconfirmed' })),
+    ...unclassified.map(host => ({ host, reason: 'configured_host_without_expected_state' })),
+  ]
+  const judgmentNeeded = targeted ? [] : judgmentCases.map(({ host, reason }) => ({
+    key: 'public-web:qualify:' + host,
+    host,
+    reason,
+    source: Object.hasOwn(profile.status_sources, host) ? profile.status_sources[host] : null,
+    decision: 'Determine the intended publication status and, if published, the expected endpoint behavior.',
+  }))
   const report = { observed_at: new Date().toISOString(), checks,
-    pending: targeted ? {} : pending, unclassified }
+    pending: targeted ? {} : pending, unclassified, judgment_needed: judgmentNeeded }
   const json = JSON.stringify(report, null, 2)
   if (values.report) {
     let previous

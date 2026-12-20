@@ -82,6 +82,22 @@ and logs failure and recovery transitions. The authenticated ONA portal
 serves the report at `/nasa/public-web` and `/nasa/public-web.json`.
 Targeted checks print JSON to stdout.
 
+### Judgment handoff
+
+The full report emits `judgment_needed` for unclassified Caddy hosts and
+unconfirmed publication, with a stable key per hostname and a source when
+available. A known prepared publication does not require qualification.
+Endpoint failures remain probe results. On-demand scoped CLI checks do not
+infer inventory-wide decisions.
+
+Use the key to find or record one cognitive packet for the qualification
+work. The report is an observation and does not create, commission or
+dispatch that work. Packet creation and launch are independent. John
+presents the question and evidence to the Principal and asks whether to
+launch now, defer until an explicit condition, or leave the work pending.
+Record any deferred condition with the packet. Its satisfaction makes the
+work eligible for John's review and does not itself dispatch it.
+
 ### Publication and classification notes
 
 These notes describe what is known about hosts outside the published
