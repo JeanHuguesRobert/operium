@@ -65,7 +65,24 @@ configuration paths. Caddy declarations are discovery evidence. This
 command does not enumerate DNS zones or inspect authenticated browser
 sessions. A nonzero exit indicates a failed published endpoint or a probe
 execution error. Pending publications and unclassified names are listed
-for review. Run manually before using this inventory for scheduled checks.
+for review.
+
+After a change, select one or more published hosts or exact URLs. Host
+selection covers every configured protocol and path for that host. A
+selected redirect also checks its expected destination.
+
+```sh
+node scripts/ops/check-public-web.mjs --host baronsmariani.org --host www.baronsmariani.org
+node scripts/ops/check-public-web.mjs --url https://museum.baronsmariani.org/
+```
+
+Fracta2 runs the full check daily from the operator checkout via the
+`ubuntu` crontab at 06:20 UTC. The latest full JSON report is in
+`/var/lib/cogentia/state/public-web/latest.json`. Report mode replaces
+that file atomically and emits endpoint failure and recovery transitions
+to the journal under `operium-public-web`. A successful routine check and
+a still-failing endpoint are silent. Execution errors also go to that
+journal. Targeted checks write their report to stdout.
 
 ### Diagnose resolution and service reachability
 

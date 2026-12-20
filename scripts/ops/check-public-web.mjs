@@ -1,9 +1,21 @@
-import { readFile, readdir } from 'node:fs/promises'
+import { readFile, readdir, rename, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
+import { parseArgs } from 'node:util'
 
 const load = async path => JSON.parse(await readFile(path, 'utf8'))
+const { values, positionals } = parseArgs({
+  allowPositionals: true,
+  options: {
+    host: { type: 'string', multiple: true, default: [] },
+    url: { type: 'string', multiple: true, default: [] },
+    report: { type: 'string' },
+  },
+})
+if (positionals.length > 2) throw Error('Expected at most a publication profile and Caddy directory')
+const targeted = values.host.length > 0 || values.url.length > 0
+if (targeted && values.report) throw Error('A targeted check cannot replace the full report')
 const [publicationPath = '../barons-Mariani/scripts/ops/living-book-publication-profiles.json',
-  caddyRoot = '/etc/caddy'] = process.argv.slice(2)
+  caddyRoot = '/etc/caddy'] = positionals
 const profile = await load(new URL('../../profiles/public-web.json', import.meta.url))
 const publication = await load(resolve(publicationPath))
 if (publication.schema !== 'living-book.publication-profiles/v1') throw Error('Unexpected publication profile')
@@ -67,13 +79,42 @@ async function probe(url, expected) {
   return { url, expected, observed, ok }
 }
 
-const hosts = await configuredHosts()
+const hosts = targeted ? [] : await configuredHosts()
 const known = new Set([...endpoints.keys()].map(url => new URL(url).hostname))
 const unclassified = hosts.filter(host => !known.has(host) && !Object.hasOwn(pending, host))
 const checks = []
-const entries = [...endpoints]
+for (const host of values.host) {
+  if (!known.has(host)) throw Error('No published endpoint for host: ' + host)
+}
+for (const url of values.url) {
+  if (!endpoints.has(url)) throw Error('No published endpoint for URL: ' + url)
+}
+const entries = [...endpoints].filter(([url]) => !targeted ||
+  values.url.includes(url) || values.host.includes(new URL(url).hostname))
 for (let index = 0; index < entries.length; index += 6) {
   checks.push(...await Promise.all(entries.slice(index, index + 6).map(([url, expected]) => probe(url, expected))))
 }
-console.log(JSON.stringify({ observed_at: new Date().toISOString(), checks, pending, unclassified }, null, 2))
+const report = { observed_at: new Date().toISOString(), checks,
+  pending: targeted ? {} : pending, unclassified }
+const json = JSON.stringify(report, null, 2)
+if (values.report) {
+  let previous
+  try {
+    previous = await load(values.report)
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error
+  }
+  const old = new Map((previous?.checks ?? []).map(check => [check.url, check.ok]))
+  const temp = values.report + '.' + process.pid + '.tmp'
+  await writeFile(temp, json + '\n', { mode: 0o600, flag: 'wx' })
+  await rename(temp, values.report)
+  for (const check of checks) {
+    if (!check.ok && old.get(check.url) !== false)
+      console.log('FAILED', check.url, JSON.stringify(check.observed))
+    if (check.ok && old.get(check.url) === false)
+      console.log('RECOVERED', check.url)
+  }
+} else {
+  console.log(json)
+}
 process.exitCode = checks.every(check => check.ok) ? 0 : 1
