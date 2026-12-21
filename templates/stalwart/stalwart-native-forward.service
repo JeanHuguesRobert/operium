@@ -1,0 +1,10 @@
+[Unit]
+Description=Forward completed native Stalwart backups to the recovery node
+After=network-online.target
+
+[Service]
+Type=oneshot
+UMask=0077
+Nice=10
+TimeoutStartSec=10min
+ExecStart=/usr/local/sbin/stalwart-native-forward --source /var/backups/stalwart-native --ssh-target thinkpad --transport-user ubuntu --destination snapshots/fracta2-stalwart
