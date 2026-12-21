@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh FractaNode public Corpus origin evidence
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+Environment=CORPUS_PUBLIC_ORIGINS_FILE=/var/lib/cogentia/state/public-corpus/origins.json
+EnvironmentFile=-/etc/cogentia/corpus-file-browser.env
+ExecStart=/bin/bash /srv/cogentia/repos/operium/scripts/ops/refresh-corpus-public-origins.sh

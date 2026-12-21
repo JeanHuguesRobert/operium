@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh public Corpus origin evidence hourly
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+Unit=corpus-public-origins-refresh.service
+
+[Install]
+WantedBy=timers.target

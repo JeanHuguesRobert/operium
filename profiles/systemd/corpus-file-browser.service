@@ -1,0 +1,19 @@
+[Unit]
+Description=FractaNode public Corpus File Browser
+Wants=network-online.target corpus-public-origins-refresh.service
+After=network-online.target corpus-public-origins-refresh.service
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/srv/cogentia/repos/cogentia
+Environment=CORPUS_NODE_ID=%H
+Environment=CORPUS_PORT=8799
+Environment=CORPUS_PUBLIC_ORIGINS_FILE=/var/lib/cogentia/state/public-corpus/origins.json
+EnvironmentFile=-/etc/cogentia/corpus-file-browser.env
+ExecStart=/usr/local/bin/node /srv/cogentia/repos/cogentia/scripts/corpus-file-browser.js
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
