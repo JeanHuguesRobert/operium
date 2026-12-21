@@ -1,0 +1,21 @@
+{
+  "schema": "operium.peer-health/v1",
+  "path": "/guide/health",
+  "status": 200,
+  "timeout_ms": 8000,
+  "probe_invalid_statuses": [
+    401,
+    403,
+    404,
+    405,
+    410
+  ],
+  "json_equals": {
+    "service": "fractavolta-guide",
+    "context.daemon.service": "cogentia-context-gateway"
+  },
+  "health_fields": {
+    "guideHealthy": "ok",
+    "daemonHealthy": "context.daemon.ok"
+  }
+}

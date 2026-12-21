@@ -25,8 +25,26 @@ const hosts = new Set()
   return [...hosts].sort()
 }
 
+// Resolve the versioned peer contract locally; reports retain concrete expectations.
+export async function resolveEndpointContract(url, expected) {
+  if (!Object.hasOwn(expected, 'contract')) return expected
+  if (expected.contract !== 'peer-health.json') throw Error('Unknown endpoint contract: ' + expected.contract)
+  const contract = await load(new URL('../../profiles/peer-health.json', import.meta.url))
+  if (contract.schema !== 'operium.peer-health/v1' || new URL(url).pathname !== contract.path)
+    throw Error('Unexpected peer health contract or endpoint path: ' + url)
+  return {
+    status: contract.status,
+    timeout_ms: contract.timeout_ms,
+    json_equals: {
+      ...contract.json_equals,
+      ...Object.fromEntries(Object.values(contract.health_fields).map(path => [path, true])),
+    },
+  }
+}
+
 export async function probe(url, expected, fetchImpl = fetch) {
-  const options = { redirect: 'manual', signal: AbortSignal.timeout(8000) }
+  expected = await resolveEndpointContract(url, expected)
+  const options = { redirect: 'manual', signal: AbortSignal.timeout(expected.timeout_ms ?? 8000) }
   const observed = {}
   try {
     const response = await fetchImpl(url, options)

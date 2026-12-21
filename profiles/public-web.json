@@ -81,13 +81,7 @@
       "destination_status": 200
     },
     "https://cogentia.fractavolta.com/guide/health": {
-      "status": 200,
-      "json_equals": {
-        "service": "fractavolta-guide",
-        "ok": true,
-        "context.daemon.service": "cogentia-context-gateway",
-        "context.daemon.ok": true
-      }
+      "contract": "peer-health.json"
     },
     "https://cop.fractavolta.com/cop/health": {
       "status": 200,

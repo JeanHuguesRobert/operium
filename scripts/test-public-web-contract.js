@@ -10,3 +10,21 @@ test('missing nested field fails',async()=>assert.equal((await run({ok:true})).o
 test('wrong HTTP status fails',async()=>assert.equal((await run({ok:true,context:{daemon:{ok:true}}},503)).ok,false))
 test('non JSON response fails',async()=>assert.equal((await probe(url,expected,async()=>new Response('<html>'))).ok,false))
 test('no full response body retained',async()=>{const r=await run({ok:true,context:{daemon:{ok:true}},private:'fixture'});assert.equal(JSON.stringify(r).includes('fixture'),false)})
+
+test('Public Web resolves the canonical peer contract and rejects negative health',async()=>{
+  const { readFile } = await import('node:fs/promises');
+  const profile=JSON.parse(await readFile(new URL('../profiles/public-web.json',import.meta.url)));
+  const endpoint='https://cogentia.fractavolta.com/guide/health';
+  const ref=profile.endpoints[endpoint];
+  assert.deepEqual(ref,{contract:'peer-health.json'});
+  const body={service:'fractavolta-guide',ok:true,context:{daemon:{service:'cogentia-context-gateway',ok:true}}};
+  const check=()=>probe(endpoint,ref,async()=>new Response(JSON.stringify(body)));
+  assert.equal((await check()).ok,true);
+  body.context.daemon.ok=false;
+  assert.equal((await check()).ok,false);
+  body.context.daemon.ok=true;
+  body.service='wrong';
+  assert.equal((await check()).ok,false);
+  await assert.rejects(probe(endpoint,{contract:'unknown.json'}),/Unknown endpoint contract/);
+  await assert.rejects(probe('https://example.test/other',ref),/endpoint path/);
+});
