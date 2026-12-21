@@ -154,7 +154,8 @@ async function main() {
   });
   let jobScheduler = null;
   if (config.jobsEnabled) {
-    jobScheduler = createJobScheduler({ db, config, runCommissionedWake:commissionedWake.handler });
+    jobScheduler = createJobScheduler({ db, config, runCommissionedWake:commissionedWake.handler,
+      listCommissionedWakes:commissionedWake.listWakes });
     jobScheduler.start();
     appendEventLog(db, "ona.jobs_started", {
       jobs: jobScheduler.listJobs().map(job => ({
