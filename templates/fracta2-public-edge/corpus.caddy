@@ -1,0 +1,8 @@
+# Public, read-only browser. Never proxy to the privileged Cogentia daemon.
+http://corpus.fractavolta.com {
+	redir https://corpus.fractavolta.com{uri} 308
+}
+https://corpus.fractavolta.com {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:8799
+}
