@@ -300,6 +300,13 @@ async function workerResult(){
   try{
    const detail=reconcileMcp();
    if(detail.ok){
+    // Repair only a proven duplicate owner-local preparation; the protected
+    // collector retains its independent preparation_present guard.
+    if(readdirSync(base).some(name=>name.startsWith('.convergence-'))){
+     detail.preparation=JSON.parse(run('/usr/bin/python3',['-B',
+       path.join(repos,'operium/scripts/ops/mcp-release-gc.py'),'--reconcile-preparations'],{timeout:80000}));
+     if(!detail.preparation.ok)return {ok:false,exitCode:1,error:'preparation_reconciliation_required',detail};
+    }
     detail.collection=await collectRetiredReleases(detail.active);
     // At most one actual collection per tick. ONA does not replace or
     // restart itself; it only requests retirement of its unused copies.

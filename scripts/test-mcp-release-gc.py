@@ -39,7 +39,13 @@ with tempfile.TemporaryDirectory(prefix='mcp-gc-fixture-') as td:
     reject(lambda:m.qualify(base,repos,rev,{rev}),'Referenced')
     ref=root/'ref';ref.symlink_to(release/'Inox')
     assert rev in m.incoming(base,[root])
-    ref.unlink()
+    nested=root/'nested';nested.mkdir()
+    indirect=nested/'indirect';indirect.symlink_to(ref)
+    assert rev in m.incoming(base,[nested])
+    dangling=nested/'dangling';dangling.symlink_to(release/'missing')
+    assert rev in m.incoming(base,[nested])
+    ref.unlink();indirect.unlink();dangling.unlink()
+    assert rev not in m.incoming(base,[nested])
     p=release/'Inox'/'source.txt';p.write_text('different')
     reject(lambda:m.qualify(base,repos,rev,set()),'Source differs')
     p.write_bytes((repos/'Inox'/'source.txt').read_bytes())
@@ -90,6 +96,35 @@ with tempfile.TemporaryDirectory(prefix='mcp-gc-v2-') as td:
     manifest={'schema':'operium.mcp-release/v2','desired':rev,'revisions':revisions,'inseme_runtime_lock_sha256':lockhash}
     mp=release/'convergence.json';mp.write_text(json.dumps(manifest))
     assert m.qualify(base,repos,rev,set())['manifest']==manifest
+    # Interrupted source-only staging must be a byte-exact duplicate of a
+    # complete release, and must preserve every borrowed dependency.
+    import shutil
+    stage=base/'.convergence-Ab12Cd'
+    shutil.copytree(release,stage,symlinks=True)
+    (stage/'convergence.json').unlink()
+    proof=m.qualify_duplicate_preparation(base,repos,stage)
+    assert proof['revision']==rev and proof['links']==m.qualify(base,repos,rev,set())['links']
+    (stage/'cogentia/unique.txt').write_text('unique')
+    reject(lambda:m.qualify_duplicate_preparation(base,repos,stage),'Unexpected source extras')
+    (stage/'cogentia/unique.txt').unlink()
+    link=stage/'operium';link.unlink();link.symlink_to(shared/'Inox')
+    reject(lambda:m.qualify_duplicate_preparation(base,repos,stage),'Completed duplicate differs')
+    link.unlink();link.symlink_to(shared/'operium')
+    mp.rename(release/'manifest-hidden')
+    reject(lambda:m.qualify_duplicate_preparation(base,repos,stage),'Completed duplicate missing')
+    (release/'manifest-hidden').rename(mp)
+    m.BASE=base;m.REPOS=repos;m.RECEIPTS=root/'prep-receipts';m.RECEIPTS.mkdir()
+    m.LIFECYCLE_LOCK=m.RECEIPTS/'lifecycle.lock'
+    m.live_refs=lambda pattern=None:{stage.name}
+    m.health=lambda:{'fixture':True}
+    assert not m.reconcile_preparations()['ok'] and stage.exists()
+    m.live_refs=lambda pattern=None:set()
+    result=m.reconcile_preparations()
+    assert result['ok'] and result['removed']==1 and not stage.exists() and release.exists()
+    assert all((shared/name/'preserve.txt').read_text()=='must survive' for name in revisions)
+    records=[json.loads(line) for line in (m.RECEIPTS/result['receipt']).read_text().splitlines()]
+    assert [r['event'] for r in records]==['remove_intent','removed','verified']
+    assert m.reconcile_preparations()['state']=='current'
     reject(lambda:m.qualify(base,repos,rev,{rev}),'Referenced')
     ref=root/'incoming';ref.symlink_to(dest)
     assert rev in m.incoming(base,[root]);ref.unlink()

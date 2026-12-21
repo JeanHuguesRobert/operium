@@ -115,16 +115,29 @@ def incoming(base, roots, units=(), proc_root=None, *, name_pattern=r'[a-f0-9]{4
             if source is None or not str(source).startswith(str(base/rev)+'/'):
                 refs.add(rev)
 
+    # DirEntry retains directory-entry type information. Avoid a separate
+    # lstat and Path allocation for every ordinary file in every runtime.
+    # Do not follow directory symlinks; retain both the immediate and fully
+    # resolved target of every link, including links inside dependency trees.
     for root_path in roots:
-        for root, dirs, files in os.walk(root_path, followlinks=False):
-            for name in dirs + files:
-                p = Path(root) / name
-                if p.is_symlink():
-                    add(os.path.normpath(os.path.join(str(p.parent), os.readlink(p))), p)
-                    try:
-                        add(p.resolve(), p)
-                    except (OSError, RuntimeError):
-                        pass
+        pending = [os.fspath(root_path)]
+        while pending:
+            root = pending.pop()
+            try:
+                entries = os.scandir(root)
+            except OSError:
+                continue
+            with entries:
+                for entry in entries:
+                    if entry.is_symlink():
+                        p = Path(entry.path)
+                        add(os.path.normpath(os.path.join(root, os.readlink(p))), p)
+                        try:
+                            add(p.resolve(), p)
+                        except (OSError, RuntimeError):
+                            pass
+                    elif entry.is_dir(follow_symlinks=False):
+                        pending.append(entry.path)
     for root_path in units:
         for p in root_path.rglob('*'):
             if p.is_file() and p.suffix in ('.service', '.conf', '.timer'):
@@ -707,6 +720,79 @@ def current_pins():
     return {output[0],local}
 
 
+PREPARATION_PATTERN = r'\.convergence-[A-Za-z0-9]{6}'
+
+
+def qualify_duplicate_preparation(base, repos, stage):
+    """Only a manifestless, source-only preparation duplicated by a complete
+    published MCP release is eligible. No age-based cleanup or release effect.
+    """
+    st=stage.lstat()
+    require(stage.parent==base and re.fullmatch(PREPARATION_PATTERN,stage.name)
+            and stat.S_ISDIR(st.st_mode) and st.st_uid==os.getuid(),
+            'Unexpected preparation root')
+    require(set(p.name for p in stage.iterdir())=={'cogentia','Inox','inseme','operium'},
+            'Unexpected preparation entries')
+    app=stage/'cogentia'
+    require(not app.is_symlink() and app.is_dir() and not (app/'REVISION').is_symlink(),
+            'Invalid preparation revision marker')
+    rev=(app/'REVISION').read_text().strip()
+    require(SHA.fullmatch(rev) is not None, 'Invalid preparation revision')
+    require((base/rev/'convergence.json').is_file(), 'Completed duplicate missing')
+    source=qualify_historical(base,repos,rev,stage)
+    duplicate=qualify(base,repos,rev,set())
+    require(duplicate['manifest'].get('schema')=='operium.mcp-release/v2'
+            and source['links']==duplicate['links'], 'Completed duplicate differs')
+    return {'stage':stage.name, **source, 'duplicate_manifest_sha256':duplicate['manifest_sha256']}
+
+
+def reconcile_preparations():
+    # Owner-local preparation lifecycle, NOT published-release collection.
+    # Never remove the SHA-named duplicate or alter protected broker policy.
+    require(TARGET=='mcp-cogentia','Unsupported preparation target')
+    fd=os.open(LIFECYCLE_LOCK,os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
+    try:
+        st=os.fstat(fd)
+        require(stat.S_ISREG(st.st_mode) and st.st_uid==os.getuid() and st.st_nlink==1,
+                'Unexpected release lifecycle lock')
+        try:fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError:return {'ok':False,'state':'busy','removed':0}
+        stages=sorted(BASE.glob('.convergence-*'))
+        if not stages:return {'ok':True,'state':'current','removed':0}
+        stage=stages[0]
+        try:
+            with ScanBudget(50) as budget:
+                proof=qualify_duplicate_preparation(BASE,REPOS,stage)
+                require(stage.name not in live_refs(PREPARATION_PATTERN),
+                        'Preparation is referenced')
+                exact_directory(stage,proof)
+                before=free_bytes(BASE);prehealth=health()
+                budget.finish()
+            receipt=RECEIPTS/('mcp-preparation-'+str(time.time_ns())+'.jsonl')
+            with receipt.open('x') as out:
+                def record(value):
+                    out.write(json.dumps(value,sort_keys=True)+'\n');out.flush();os.fsync(out.fileno())
+                record({'event':'remove_intent','proof':proof,'health':prehealth,
+                        'available_before':before})
+                sync_directory(RECEIPTS)
+                exact_directory(stage,proof)
+                require(shutil.rmtree.avoids_symlink_attacks,'No safe directory removal implementation')
+                shutil.rmtree(stage)
+                require(not os.path.lexists(stage),'Preparation still exists')
+                sync_directory(BASE)
+                record({'event':'removed','stage':stage.name})
+                after=free_bytes(BASE);posthealth=health()
+                record({'event':'verified','health':posthealth,'available_after':after})
+            return {'ok':True,'state':'verified','removed':1,'stage':stage.name,
+                    'revision':proof['revision'],'reclaimed_bytes':after-before,'receipt':receipt.name}
+        except (ValueError,OSError,subprocess.CalledProcessError,ScanBudgetExhausted) as e:
+            # Unknown or partially removed preparations remain visible and block
+            # collection. An intent journal, if present, records actual effects.
+            return {'ok':False,'state':'preparation_reconciliation_required',
+                    'stage':stage.name,'error':str(e).split(':')[0][:120]}
+    finally:os.close(fd)
+
+
 def collect(request_id, *, phase_protocol=False):
     protected_lock_proof(3, request_id)
     if phase_protocol:
@@ -780,6 +866,7 @@ def main():
     a.add_argument('--observe-interrupted-plan')
     a.add_argument('--target',choices=('mcp-cogentia','operium-node-agent'),default='mcp-cogentia')
     a.add_argument('--inspect',action='store_true')
+    a.add_argument('--reconcile-preparations',action='store_true')
     a.add_argument('--prepare-ona-runtime',action='store_true')
     a.add_argument('--verify-ona-release', metavar='REVISION')
     args = a.parse_args()
@@ -789,7 +876,12 @@ def main():
     if TARGET=='operium-node-agent':BASE=ONA_BASE
     require(os.geteuid() != 0 and BASE.is_dir() and not BASE.is_symlink()
             and BASE.stat().st_uid == os.geteuid(), 'Run as ordinary release owner')
-    if args.verify_ona_release is not None:
+    if args.reconcile_preparations:
+        require(not any((args.inspect,args.prepare_ona_runtime,args.collect_request,
+                         args.revision,args.pin,args.apply_plan,args.expected_sha256,
+                         args.verify_ona_release)), 'Unexpected preparation reconciliation arguments')
+        print(json.dumps(reconcile_preparations(),sort_keys=True))
+    elif args.verify_ona_release is not None:
         require(TARGET=='operium-node-agent' and not any((args.inspect,args.prepare_ona_runtime,
                 args.collect_request,args.revision,args.pin,args.apply_plan,args.expected_sha256)),
                 'Unexpected deployment qualification arguments')
