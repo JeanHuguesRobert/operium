@@ -26,6 +26,8 @@ from urllib.request import urlopen
 BASE = Path('/srv/cogentia/releases/mcp-cogentia')
 ONA_BASE = BASE.parent/'operium-node-agent'
 ONA_RUNTIME = BASE.parent/'shared-runtime'/'ona-npm'
+MCP_EVENTS_RUNTIME = BASE.parent/'shared-runtime'/'mcp-events-npm'
+EVENTS_MODULES = 'deploy/mcp-events-runtime/node_modules'
 TARGET = 'mcp-cogentia'
 COLLECTOR_SHA256 = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 REPOS = Path('/srv/cogentia/repos')
@@ -93,17 +95,19 @@ def archive_equal(repo, revision, directory, extras, verified_tree=None):
         proc.stdout.close()
     actual = set()
     for root, dirs, files in os.walk(directory, followlinks=False):
-        if Path(root)==directory and verified_tree:
-            require(verified_tree in dirs and not (directory/verified_tree).is_symlink()
+        if verified_tree and Path(root)==(directory/verified_tree).parent:
+            leaf=Path(verified_tree).name
+            require(leaf in dirs and not (directory/verified_tree).is_symlink()
                     and not any(x==verified_tree or x.startswith(verified_tree+'/') for x in expected),
                     'Invalid verified dependency subtree')
-            dirs.remove(verified_tree)
+            dirs.remove(leaf)
             actual.add(verified_tree)
         for name in dirs + files:
             p = Path(root) / name
             if p.is_symlink() or not p.is_dir():
                 actual.add(str(p.relative_to(directory)))
-    require(expected <= actual and actual - expected == set(extras), 'Unexpected source extras')
+    require(expected <= actual and actual - expected == set(extras)
+            and (not verified_tree or verified_tree in actual), 'Unexpected source extras')
 
 
 def incoming(base, roots, units=(), proc_root=None, *, name_pattern=r'[a-f0-9]{40}'):
@@ -218,11 +222,17 @@ def qualify_historical(base,repos,rev,p):
     link=app/'node_modules'
     require(link.is_symlink() and link.is_dir(),'Not a thin release: cogentia/node_modules')
     links['cogentia/node_modules']=os.readlink(link)
-    verify_published_source(repos,'cogentia',rev,app,{'REVISION','node_modules'})
+    events=events_runtime_proof(app)
+    extras={'REVISION','node_modules'}
+    if events:
+        extras.add(EVENTS_MODULES)
+        if not events['owned_duplicate']:links[EVENTS_MODULES]=os.readlink(app/EVENTS_MODULES)
+    verify_published_source(repos,'cogentia',rev,app,extras,
+                            EVENTS_MODULES if events and events['owned_duplicate'] else None)
     st=p.stat()
     return {'revision':rev,'device':st.st_dev,'inode':st.st_ino,'mtime_ns':st.st_mtime_ns,
             'manifest_sha256':None,'manifest':{'schema':'operium.historical-source-only/v1','desired':rev},
-            'links':links}
+            'links':links,**({'events_runtime':events} if events else {})}
 
 
 def dependency_tree_digest(root):
@@ -253,7 +263,7 @@ def ona_runtime_identity(app, modules, node):
             'tree_sha256':dependency_tree_digest(modules)}
 
 
-def verify_ona_runtime(root, identity):
+def verify_shared_npm_runtime(root, identity):
     dest=root/digest(canonical(identity))
     require(root.is_dir() and not root.is_symlink() and dest.is_dir() and not dest.is_symlink(),
             'Shared npm runtime unavailable')
@@ -264,18 +274,22 @@ def verify_ona_runtime(root, identity):
     return dest/'node_modules'
 
 
-def prepare_ona_runtime(app,root,node):
+def verify_ona_runtime(root,identity):
+    return verify_shared_npm_runtime(root,identity)
+
+
+def prepare_shared_npm_runtime(app,root,node,identity_for,stage_prefix):
     modules=(app/'node_modules').resolve(strict=True)
-    identity=ona_runtime_identity(app,modules,node)
+    identity=identity_for(app,modules,node)
     root.mkdir(exist_ok=True)
     require(not root.is_symlink() and root.stat().st_uid==os.getuid(),'Invalid shared runtime root')
     dest=root/digest(canonical(identity))
     if not dest.exists() and not dest.is_symlink():
-        stage=Path(tempfile.mkdtemp(prefix='.ona-runtime-',dir=root))
+        stage=Path(tempfile.mkdtemp(prefix=stage_prefix,dir=root))
         try:
             shutil.copytree(modules,stage/'node_modules',symlinks=True)
             require(dependency_tree_digest(stage/'node_modules')==identity['tree_sha256'] and
-                    ona_runtime_identity(app,modules,node)==identity,'Shared npm copy differs')
+                    identity_for(app,modules,node)==identity,'Shared npm copy differs')
             (stage/'manifest.json').write_bytes(canonical(identity))
             # The caller holds the ordinary lifecycle lock. Never overwrite
             # an already published dependency resource.
@@ -283,7 +297,79 @@ def prepare_ona_runtime(app,root,node):
             stage.rename(dest)
         finally:
             if stage.exists():shutil.rmtree(stage)
-    return verify_ona_runtime(root,identity)
+    return verify_shared_npm_runtime(root,identity)
+
+
+def prepare_ona_runtime(app,root,node):
+    return prepare_shared_npm_runtime(app,root,node,ona_runtime_identity,'.ona-runtime-')
+
+
+def events_runtime_identity(app,modules,node,tree=None):
+    require(isinstance(node,str) and re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+',node),
+            'Invalid Node identity')
+    return {'schema':'operium.mcp-events-npm-runtime/v1',
+            'package_sha256':digest((app/'package.json').read_bytes()),
+            'lock_sha256':digest((app/'package-lock.json').read_bytes()),
+            'node':node,'platform':platform.system(),'machine':platform.machine(),
+            'tree_sha256':tree if tree is not None else dependency_tree_digest(modules)}
+
+
+def prepare_events_runtime(release_name,node):
+    # Called by the existing owner-local preparation worker while it holds
+    # the lifecycle flock. No writes into the source release or live runtime.
+    require(SHA.fullmatch(release_name) or re.fullmatch(PREPARATION_PATTERN,release_name),
+            'Invalid Events source release')
+    release=BASE/release_name;app=release/'cogentia'
+    events=app/'deploy/mcp-events-runtime'
+    require(release.is_dir() and not release.is_symlink() and app.is_dir()
+            and not app.is_symlink() and events.is_dir() and events.resolve()==events,
+            'Invalid Events source root')
+    marker=app/'REVISION'
+    require(not marker.is_symlink(),'Invalid Events source revision marker')
+    rev=marker.read_text().strip()
+    require(SHA.fullmatch(rev) and (not SHA.fullmatch(release_name) or rev==release_name),
+            'Invalid Events source revision')
+    for f in ('package.json','package-lock.json'):
+        require(not (events/f).is_symlink() and (events/f).read_bytes()==
+                git(REPOS/'cogentia','show',rev+':deploy/mcp-events-runtime/'+f),
+                'Events package source differs')
+    return prepare_shared_npm_runtime(events,MCP_EVENTS_RUNTIME,node,
+                                      events_runtime_identity,'.events-runtime-')
+
+
+def events_runtime_proof(app):
+    modules=app/EVENTS_MODULES
+    if not os.path.lexists(modules):return None
+    events=modules.parent
+    require(events.resolve()==events and events.is_dir() and modules.is_dir()
+            and all((events/f).is_file() and not (events/f).is_symlink()
+                    for f in ('package.json','package-lock.json')),
+            'Invalid Events dependency subtree')
+    require(MCP_EVENTS_RUNTIME.is_dir() and not MCP_EVENTS_RUNTIME.is_symlink(),
+            'Shared Events runtime unavailable')
+    owned=not modules.is_symlink()
+    resolved=modules.resolve(strict=True)
+    if not owned:
+        require(resolved.name=='node_modules' and resolved.parent.parent==MCP_EVENTS_RUNTIME,
+                'Events dependency link is not a shared runtime')
+        candidates=[resolved.parent]
+    else:
+        candidates=sorted(p for p in MCP_EVENTS_RUNTIME.iterdir()
+                          if re.fullmatch(r'[a-f0-9]{64}',p.name) and not p.is_symlink() and p.is_dir())
+    tree=dependency_tree_digest(resolved)
+    for candidate in candidates:
+        try:
+            manifest=candidate/'manifest.json'
+            require(not manifest.is_symlink() and manifest.is_file(),'Invalid Events manifest')
+            identity=json.loads(manifest.read_bytes())
+            expected=events_runtime_identity(events,resolved,identity.get('node'),tree)
+            if identity!=expected:continue
+            replacement=verify_shared_npm_runtime(MCP_EVENTS_RUNTIME,identity)
+            require(replacement.parent==candidate,'Events runtime identity differs')
+            if not owned:require(replacement==resolved,'Events runtime target differs')
+            return {'identity':identity,'replacement':str(replacement),'owned_duplicate':owned}
+        except (ValueError,OSError):continue
+    raise ValueError('Shared Events runtime unavailable or differs')
 
 
 def qualify_ona(base,repos,rev,protected):
@@ -380,8 +466,15 @@ def qualify(base, repos, rev, protected):
     link = p/'cogentia/node_modules'
     require(link.is_symlink() and link.is_dir(), 'Not a thin release: cogentia/node_modules')
     links['cogentia/node_modules'] = os.readlink(link)
+    events=events_runtime_proof(p/'cogentia')
+    if events and not events['owned_duplicate']:
+        links[EVENTS_MODULES]=os.readlink(p/'cogentia'/EVENTS_MODULES)
     for name, revision, branch, extras in sources:
         directory = p/name
+        verified_tree=None
+        if name=='cogentia' and events:
+            extras=extras|{EVENTS_MODULES}
+            if events['owned_duplicate']:verified_tree=EVENTS_MODULES
         require(not directory.is_symlink(), 'Source directory is a link')
         marker = directory/'REVISION'
         require(not marker.is_symlink() and marker.read_bytes() == (revision+'\n').encode(),
@@ -390,11 +483,11 @@ def qualify(base, repos, rev, protected):
                                 revision,branch],stdout=subprocess.DEVNULL,
                                stderr=subprocess.DEVNULL).returncode == 0,
                 'Source is not in published history')
-        archive_equal(repos/name, revision, directory, extras)
+        archive_equal(repos/name, revision, directory, extras, verified_tree)
     st = p.stat()
     return {'revision':rev, 'device':st.st_dev, 'inode':st.st_ino,
             'mtime_ns':st.st_mtime_ns, 'manifest_sha256':digest(raw),
-            'manifest':manifest, 'links':links}
+            'manifest':manifest, 'links':links,**({'events_runtime':events} if events else {})}
 
 
 def health():
@@ -742,7 +835,8 @@ def qualify_duplicate_preparation(base, repos, stage):
     source=qualify_historical(base,repos,rev,stage)
     duplicate=qualify(base,repos,rev,set())
     require(duplicate['manifest'].get('schema')=='operium.mcp-release/v2'
-            and source['links']==duplicate['links'], 'Completed duplicate differs')
+            and source['links']==duplicate['links']
+            and source.get('events_runtime')==duplicate.get('events_runtime'), 'Completed duplicate differs')
     return {'stage':stage.name, **source, 'duplicate_manifest_sha256':duplicate['manifest_sha256']}
 
 
@@ -868,6 +962,8 @@ def main():
     a.add_argument('--inspect',action='store_true')
     a.add_argument('--reconcile-preparations',action='store_true')
     a.add_argument('--prepare-ona-runtime',action='store_true')
+    a.add_argument('--prepare-mcp-events-runtime',metavar='RELEASE')
+    a.add_argument('--node-version')
     a.add_argument('--verify-ona-release', metavar='REVISION')
     args = a.parse_args()
     require(not (args.phase_protocol_v1 or args.phase_protocol_v2 or args.observe_interrupted_plan) or args.collect_request,'Collection protocol requires a broker request')
@@ -876,6 +972,15 @@ def main():
     if TARGET=='operium-node-agent':BASE=ONA_BASE
     require(os.geteuid() != 0 and BASE.is_dir() and not BASE.is_symlink()
             and BASE.stat().st_uid == os.geteuid(), 'Run as ordinary release owner')
+    if args.prepare_mcp_events_runtime is not None:
+        require(TARGET=='mcp-cogentia' and args.node_version is not None and
+                not any((args.inspect,args.prepare_ona_runtime,args.collect_request,
+                         args.revision,args.pin,args.apply_plan,args.expected_sha256,
+                         args.verify_ona_release,args.reconcile_preparations)),
+                'Unexpected Events preparation arguments')
+        print(str(prepare_events_runtime(args.prepare_mcp_events_runtime,args.node_version)))
+        return
+    require(args.node_version is None,'Unexpected Node version')
     if args.reconcile_preparations:
         require(not any((args.inspect,args.prepare_ona_runtime,args.collect_request,
                          args.revision,args.pin,args.apply_plan,args.expected_sha256,

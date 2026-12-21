@@ -335,3 +335,46 @@ with tempfile.TemporaryDirectory(prefix='mcp-retirement-recovery-') as td:
     reject(m.retirement_proofs,'Retirement evidence missing')
     unknown.rmdir()
 print('ATOMIC_RETIREMENT_INTERRUPTION_RECOVERY_TEST_PASS')
+
+# The nested Events install must be recoverable from a content-identical,
+# independently located resource. No arbitrary node_modules exception.
+with tempfile.TemporaryDirectory(prefix='mcp-events-runtime-') as td:
+    import shutil
+    root=Path(td);base=root/'releases';base.mkdir();repos=root/'repos';repos.mkdir()
+    m.BASE=base;m.REPOS=repos;m.MCP_EVENTS_RUNTIME=root/'shared-events'
+    m.TARGET='mcp-cogentia'
+    app=repos/'cogentia';app.mkdir();git(app,'init','-b','main')
+    events=app/'deploy/mcp-events-runtime';events.mkdir(parents=True)
+    (events/'package.json').write_text('{"name":"fixture"}\n')
+    (events/'package-lock.json').write_text('{"lockfileVersion":3}\n')
+    (app/'source.txt').write_text('published')
+    git(app,'add','.');git(app,'-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-m','events')
+    rev=git(app,'rev-parse','HEAD');git(app,'update-ref','refs/remotes/origin/main',rev)
+    release=base/rev;release.mkdir();dest=release/'cogentia'
+    shutil.copytree(app,dest,ignore=shutil.ignore_patterns('.git'))
+    (dest/'REVISION').write_text(rev+'\n')
+    shared=root/'siblings';shared.mkdir()
+    (dest/'node_modules').symlink_to(shared);(release/'inseme').symlink_to(shared)
+    mods=dest/m.EVENTS_MODULES;mods.mkdir()
+    (mods/'package.js').write_text('export const fixture=1;')
+    (mods/'alias.js').symlink_to('package.js')
+    reject(lambda:m.qualify(base,repos,rev,set()),'Shared Events runtime unavailable')
+    resource=m.prepare_events_runtime(rev,'v26.13.1')
+    assert resource==m.prepare_events_runtime(rev,'v26.13.1')
+    proof=m.qualify(base,repos,rev,set())['events_runtime']
+    assert proof['owned_duplicate'] and proof['replacement']==str(resource)
+    (mods/'package.js').write_text('unique')
+    reject(lambda:m.qualify(base,repos,rev,set()),'Shared Events runtime unavailable or differs')
+    (mods/'package.js').write_text('export const fixture=1;')
+    (dest/'unique.txt').write_text('untracked evidence')
+    reject(lambda:m.qualify(base,repos,rev,set()),'Unexpected source extras')
+    (dest/'unique.txt').unlink()
+    shutil.rmtree(mods);mods.symlink_to(shared)
+    reject(lambda:m.qualify(base,repos,rev,set()),'not a shared runtime')
+    mods.unlink();mods.symlink_to(resource)
+    assert not m.qualify(base,repos,rev,set())['events_runtime']['owned_duplicate']
+    (resource/'package.js').write_text('tampered')
+    reject(lambda:m.qualify(base,repos,rev,set()),'Shared Events runtime unavailable or differs')
+    (resource/'package.js').write_text('export const fixture=1;')
+    assert m.qualify(base,repos,rev,set())['links'][m.EVENTS_MODULES]==str(resource)
+print('MCP_EVENTS_SHARED_RUNTIME_GC_TEST_PASS')

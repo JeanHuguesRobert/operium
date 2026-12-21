@@ -133,6 +133,25 @@ export function withReleaseLifecycleLock(fn,{file=lifecycleLock}={}){
 export function prepareMcpRelease(desired,options={}){
  return withReleaseLifecycleLock(()=>prepareMcpReleaseLocked(desired,options));
 }
+const eventsRuntimeDir='deploy/mcp-events-runtime';
+function shareMcpEventsRuntime(staging,active){
+ const next=path.join(staging,'cogentia',eventsRuntimeDir);
+ const old=path.join(base,active,'cogentia',eventsRuntimeDir);
+ if(!existsSync(path.join(next,'package-lock.json')))return;
+ const reuse=sameFiles(old,next,['package.json','package-lock.json'])&&
+   existsSync(path.join(old,'node_modules'));
+ const source=reuse?active:path.basename(staging);
+ if(!reuse)run('npm',['ci','--omit=dev','--ignore-scripts','--no-audit','--no-fund',
+   '--fetch-retries=1','--fetch-timeout=10000'],{cwd:next,timeout:45000});
+ const resource=run('/usr/bin/python3',['-B',path.join(repos,'operium/scripts/ops/mcp-release-gc.py'),
+   '--prepare-mcp-events-runtime',source,'--node-version',process.version],{timeout:60000});
+ if(!/^\/srv\/cogentia\/releases\/shared-runtime\/mcp-events-npm\/[a-f0-9]{64}\/node_modules$/.test(resource))
+   throw Error('unexpected_shared_events_runtime');
+ // The temporary installation belongs exclusively to this fresh preparation.
+ // The copied resource was checked byte-for-byte before this deletion.
+ if(!reuse)rmSync(path.join(next,'node_modules'),{recursive:true,force:true});
+ symlinkSync(resource,path.join(next,'node_modules'));
+}
 function prepareMcpReleaseLocked(desired,{localApp=false}={}){
   if(!sha.test(desired))throw Error('invalid_revision');
   const {cwd,active}=activeApp();
@@ -172,6 +191,7 @@ function prepareMcpReleaseLocked(desired,{localApp=false}={}){
       if(sameFiles(cwd,next,['package.json','pnpm-lock.yaml','pnpm-workspace.yaml']))
         symlinkSync(realpathSync(path.join(cwd,'node_modules')),path.join(next,'node_modules'));
       else run('pnpm',['--filter','cogentia','install','--frozen-lockfile'],{cwd:next,timeout:180000});
+      shareMcpEventsRuntime(staging,active);
       run(process.execPath,['scripts/ops/check-mcp-release.js'],{cwd:next,timeout:120000});
       writeFileSync(path.join(staging,'convergence.json'),JSON.stringify({
         schema:'operium.mcp-release/v2',desired,revisions:lock.revisions,
