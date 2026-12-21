@@ -32,6 +32,9 @@ Environment:
   ONA_JOB_TICK_MS       scheduler tick interval (default 15000)
   ONA_JOB_INTERVAL_MS   default heartbeat job interval (default 180000)
   ONA_JOB_TIMEOUT_MS    per-job timeout (default 120000)
+  ONA_COMMISSIONED_WORK_WAKE  project and dispatch existing funded COP work (default 0)
+  COGENTIA_COMMISSIONED_WAKE_IDENTITY_FILE  explicit owner-only JHN service identity reference
+                        requires configured canonical standing mission and work stores; no new grant
   ONA_COP_DELIVERY      enable COP outbox delivery (default 1)
   ONA_PEER_TOKEN        required when ONA_COP_DELIVERY=1
   ONA_READ_TOKEN        read API bearer token (optional if ONA_MESH_OPEN_READ=1)
