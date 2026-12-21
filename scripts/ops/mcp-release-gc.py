@@ -408,6 +408,16 @@ def receipt_prefix():
     return 'ona-self-gc-' if TARGET=='operium-node-agent' else 'mcp-gc-'
 
 
+def qualify_ona_deployment(revision):
+    """Verify a deployment candidate, without preparing any deletion.
+
+    Source, manifest and dependency checks are identical to the collector's
+    qualifier. Incoming references forbid retirement, not deployment.
+    The separate owner broker still owns deployment admission and effects.
+    """
+    return qualify_ona(ONA_BASE, REPOS, revision, set())
+
+
 def plan(revisions, pins):
     require(len(revisions) == len(set(revisions)) and 0 < len(revisions) <= 64,
             'Invalid batch size')
@@ -771,6 +781,7 @@ def main():
     a.add_argument('--target',choices=('mcp-cogentia','operium-node-agent'),default='mcp-cogentia')
     a.add_argument('--inspect',action='store_true')
     a.add_argument('--prepare-ona-runtime',action='store_true')
+    a.add_argument('--verify-ona-release', metavar='REVISION')
     args = a.parse_args()
     require(not (args.phase_protocol_v1 or args.phase_protocol_v2 or args.observe_interrupted_plan) or args.collect_request,'Collection protocol requires a broker request')
     require(not (args.phase_protocol_v1 and args.phase_protocol_v2),'Ambiguous protocol')
@@ -778,7 +789,12 @@ def main():
     if TARGET=='operium-node-agent':BASE=ONA_BASE
     require(os.geteuid() != 0 and BASE.is_dir() and not BASE.is_symlink()
             and BASE.stat().st_uid == os.geteuid(), 'Run as ordinary release owner')
-    if args.prepare_ona_runtime:
+    if args.verify_ona_release is not None:
+        require(TARGET=='operium-node-agent' and not any((args.inspect,args.prepare_ona_runtime,
+                args.collect_request,args.revision,args.pin,args.apply_plan,args.expected_sha256)),
+                'Unexpected deployment qualification arguments')
+        print(canonical(qualify_ona_deployment(args.verify_ona_release)).decode(), end='')
+    elif args.prepare_ona_runtime:
         require(TARGET=='operium-node-agent' and not args.inspect and not args.collect_request and
                 not args.revision and not args.pin and not args.apply_plan and not args.expected_sha256,
                 'Unexpected runtime preparation arguments')

@@ -191,6 +191,16 @@ with tempfile.TemporaryDirectory(prefix='ona-shared-runtime-') as td:
     resource=m.prepare_ona_runtime(dest,m.ONA_RUNTIME,manifest['node'])
     assert m.prepare_ona_runtime(dest,m.ONA_RUNTIME,manifest['node'])==resource
     assert m.qualify(base,repos,rev,set())['owned_duplicate']['replacement']==str(resource)
+    # A deployment may be referenced, and must not enumerate GC references.
+    m.ONA_BASE=base;m.REPOS=repos
+    def forbidden_scan():raise AssertionError('deployment must not scan retirement references')
+    m.live_refs=forbidden_scan
+    assert m.qualify_ona_deployment(rev)['revision']==rev
+    reject(lambda:m.qualify_ona_deployment('invalid'),'Referenced or invalid revision')
+    (dest/'source.txt').write_text('tampered')
+    reject(lambda:m.qualify_ona_deployment(rev),'Source differs')
+    (dest/'source.txt').write_text('ONA source')
+    reject(lambda:m.qualify(base,repos,rev,{rev}),'Referenced')
     (deps/'external').symlink_to('../source.txt')
     reject(lambda:m.dependency_tree_digest(deps),'Nonrelocatable dependency link')
     (deps/'external').unlink()

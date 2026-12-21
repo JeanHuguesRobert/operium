@@ -242,8 +242,9 @@ export function reconcileOna(){
     renameSync(stage,dest);
    }catch(e){rmSync(stage,{recursive:true,force:true});throw e;}
   }
-  // Existing release must also pass the exact source-only qualifier.
-  run('/usr/bin/python3',['-B',path.join(repos,'operium/scripts/ops/mcp-release-gc.py'),'--target','operium-node-agent','--revision',desired],{timeout:60000});
+  // Deployment needs integrity verification, not the global incoming-reference
+  // scan used to prove an obsolete release is safe to retire.
+  run('/usr/bin/python3',['-B',path.join(repos,'operium/scripts/ops/mcp-release-gc.py'),'--target','operium-node-agent','--verify-ona-release',desired],{timeout:60000});
   if(revision(app)!==desired||remoteHead('operium','main')!==desired)throw Error('ona_mainline_advanced');
   let receipt;
   try{receipt=JSON.parse(run(process.execPath,['scripts/super/service-deploy-client.mjs','operium-node-agent.service',desired,'ona-mainline-'+desired],{cwd:mcp.cwd,timeout:150000}));}
