@@ -96,14 +96,34 @@
         "status": "online",
         "protocol": "cognitive_packet.v0"
       }
+    },
+    "http://corpus.fractavolta.com/": {
+      "status": 308,
+      "location": "https://corpus.fractavolta.com/",
+      "destination_status": 200
+    },
+    "https://corpus.fractavolta.com/": {
+      "status": 200,
+      "contains": "Corpus File Browser"
+    },
+    "https://corpus.fractavolta.com/health": {
+      "status": 200,
+      "json_equals": {
+        "ok": true,
+        "service": "corpus-file-browser",
+        "node": "fracta2"
+      }
+    },
+    "https://corpus.fractavolta.com/robots.txt": {
+      "status": 200,
+      "contains": "Allow: /"
     }
   },
   "pending": {
     "pertitellu.baronsmariani.org": "prepared",
     "autonomia.baronsmariani.org": "publication unconfirmed",
     "rossignol.baronsmariani.org": "publication unconfirmed",
-    "rialzu.acorsica.org": "publication unconfirmed",
-    "corpus.fractavolta.com": "prepared"
+    "rialzu.acorsica.org": "publication unconfirmed"
   },
   "status_sources": {
     "pertitellu.baronsmariani.org": "https://github.com/JeanHuguesRobert/operium/blob/main/docs/dns-provider-portability.md#pertitellu-baronsmariani-org",
