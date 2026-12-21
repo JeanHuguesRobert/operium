@@ -84,6 +84,7 @@ Public views do not link private operator notes. Names only:
 - [FractaNet Control Center](../docs/fractanet-control-center.md)
 - [Operium Console](../docs/operium-console.md)
 - [Operium Node Agent — fleet install](../docs/operium-node-agent-install.md)
+- [Corpus File Browser — deployment and operations](../docs/corpus-file-browser-deployment.md)
 - [Operium Node Agent](../docs/operium-node-agent.md)
 - [Navigation assistant local hold](../docs/navigation-assistant-local-hold.md) — ONA imports Cogentia's loopback gateway so the workstation extension stays connected while the TUI is down
 - [Operium WIP Handoff](../docs/operium-wip.md)
