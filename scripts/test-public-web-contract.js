@@ -28,3 +28,12 @@ test('Public Web resolves the canonical peer contract and rejects negative healt
   await assert.rejects(probe(endpoint,{contract:'unknown.json'}),/Unknown endpoint contract/);
   await assert.rejects(probe('https://example.test/other',ref),/endpoint path/);
 });
+
+test('pending reachability is separate from publication and captures transport errors', async()=>{
+  const {observePending}=await import('./ops/check-public-web.mjs');
+  const host='pending.example.test';
+  assert.deepEqual(await observePending(host,async()=>new Response('ok')),{url:'https://'+host+'/',reachable:true,observed:{status:200}});
+  assert.equal((await observePending(host,async()=>new Response('',{status:503}))).reachable,false);
+  const error=new TypeError('fetch failed',{cause:{code:'ENOTFOUND'}});
+  assert.deepEqual((await observePending(host,async()=>{throw error})).observed,{error:'ENOTFOUND'});
+});

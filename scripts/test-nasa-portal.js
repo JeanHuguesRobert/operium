@@ -156,3 +156,16 @@ try {
   db.close();
   fs.rmSync(tmpDir, { recursive: true, force: true });
 }
+
+// A green published denominator must not hide non-published inventory.
+{
+  const {renderPublicWeb}=await import('../lib/node-agent/nasa-portal.js');
+  const fixture={observed_at:'2026-12-22T12:00:00Z',checks:[{url:'https://live.example.test/',ok:true,expected:{status:200},observed:{status:200}}],pending:{'pending.example.test':'prepared','unknown.example.test':'publication unconfirmed'},pending_observations:{'pending.example.test':{reachable:false,observed:{error:'ENOTFOUND'}}},retired:{'retired.example.test':'intentional'},unclassified:[]};
+  const html=renderPublicWeb(fixture);
+  assert.match(html,/1\/1 published endpoint checks passed/);
+  assert.match(html,/2 pending \(1 unavailable, 1 not probed\)/);
+  assert.match(html,/Unavailable \(ENOTFOUND\)/);
+  assert.match(html,/Intentionally retired \(not probed\)/);
+  assert.match(html,/retired\.example\.test/);
+  assert.match(renderPublicWeb({...fixture,pending_observations:undefined}),/2 pending \(0 unavailable, 2 not probed\)/);
+}

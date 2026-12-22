@@ -78,6 +78,19 @@ export async function probe(url, expected, fetchImpl = fetch) {
   return { url, expected, observed, ok }
 }
 
+// Reachability of non-published inventory entries is evidence, not publication approval.
+export async function observePending(host, fetchImpl = fetch) {
+  const url = 'https://' + host + '/'
+  try {
+    const response = await fetchImpl(url, { redirect: 'follow', signal: AbortSignal.timeout(8000) })
+    const observed = { status: response.status }
+    await response.body?.cancel()
+    return { url, reachable: response.ok, observed }
+  } catch (error) {
+    return { url, reachable: false, observed: { error: error.cause?.code || error.name } }
+  }
+}
+
 const publicWebReportPath = '/var/lib/cogentia/state/public-web/latest.json'
 
 async function run(args, { print = true } = {}) {
@@ -113,7 +126,10 @@ async function run(args, { print = true } = {}) {
 
   const hosts = targeted ? [] : await configuredHosts(caddyRoot)
   const known = new Set([...endpoints.keys()].map(url => new URL(url).hostname))
-  const unclassified = hosts.filter(host => !known.has(host) && !Object.hasOwn(pending, host))
+  const unclassified = hosts.filter(host => !known.has(host) && !Object.hasOwn(pending, host) && !Object.hasOwn(profile.retired ?? {}, host))
+  const retired = profile.retired ?? {}
+  if (Object.keys(retired).some(host => known.has(host) || Object.hasOwn(pending, host)))
+    throw Error('Retired host also classified as published or pending')
   const checks = []
   for (const host of values.host) {
     if (!known.has(host)) throw Error('No published endpoint for host: ' + host)
@@ -139,8 +155,16 @@ async function run(args, { print = true } = {}) {
     source: Object.hasOwn(profile.status_sources, host) ? profile.status_sources[host] : null,
     decision: 'Determine the intended publication status and, if published, the expected endpoint behavior.',
   }))
+  const pendingObservations = {}
+  const pendingHosts = targeted ? [] : Object.keys(pending)
+  for (let index = 0; index < pendingHosts.length; index += 6) {
+    const batch = pendingHosts.slice(index, index + 6)
+    const observations = await Promise.all(batch.map(host => observePending(host)))
+    batch.forEach((host, i) => { pendingObservations[host] = observations[i] })
+  }
   const report = { observed_at: new Date().toISOString(), checks,
-    pending: targeted ? {} : pending, unclassified, judgment_needed: judgmentNeeded }
+    pending: targeted ? {} : pending, pending_observations: pendingObservations,
+    retired: targeted ? {} : retired, unclassified, judgment_needed: judgmentNeeded }
   const json = JSON.stringify(report, null, 2)
   if (values.report) {
     let previous

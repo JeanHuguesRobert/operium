@@ -54,7 +54,7 @@ node scripts/ops/check-public-web.mjs
 ```
 
 [The web profile](../profiles/public-web.json) records published book IDs,
-public services, redirect destinations and sites awaiting publication.
+public services, redirect destinations, sites awaiting publication and intentionally retired hostnames.
 Book hostnames come from the Living Book publication profiles. Add a book ID
 when deployment evidence confirms publication. The command keeps checking
 published books even if a local vhost disappears.
@@ -65,7 +65,14 @@ configuration paths. Caddy declarations are discovery evidence. This
 command does not enumerate DNS zones or inspect authenticated browser
 sessions. A nonzero exit indicates a failed published endpoint or a probe
 execution error. Pending publications and unclassified names are listed
-for review.
+for review. Full scans also observe pending HTTPS roots independently of the
+published checks, retaining the actual HTTP status or transport error in
+`pending_observations`. A successful pending observation does not confirm
+publication, and a failed pending observation does not alter the published
+endpoint exit status. Intentionally retired names are listed separately, not
+probed. NASA displays these categories together with the published-check
+count; older reports without observations explicitly show pending names as
+not probed. The inventory is not an exhaustive DNS-zone survey.
 
 After a change, select one or more published hosts or exact URLs. Host
 selection covers every configured protocol and path for that host. A

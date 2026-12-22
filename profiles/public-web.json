@@ -135,6 +135,10 @@
     "rossignol.baronsmariani.org": "publication unconfirmed",
     "rialzu.acorsica.org": "publication unconfirmed"
   },
+  "retired": {
+    "capable.lepp.fr": "canonical host: capable.acorsica.org",
+    "musee.baronsmariani.org": "canonical host: museum.baronsmariani.org"
+  },
   "status_sources": {
     "pertitellu.baronsmariani.org": "https://github.com/JeanHuguesRobert/operium/blob/main/docs/dns-provider-portability.md#pertitellu-baronsmariani-org",
     "autonomia.baronsmariani.org": "https://github.com/JeanHuguesRobert/operium/blob/main/docs/dns-provider-portability.md#autonomia-baronsmariani-org",
