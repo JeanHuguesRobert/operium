@@ -158,7 +158,7 @@ with tempfile.TemporaryDirectory(prefix='mcp-historical-source-') as td:
     (dest/'node_modules').symlink_to(shared);(release/'inseme').symlink_to(shared)
     assert m.qualify(base,repos,rev,set())['manifest']['schema']=='operium.historical-source-only/v1'
     (release/'test-release.log').write_text('unique receipt')
-    reject(lambda:m.qualify(base,repos,rev,set()),'Unexpected historical release entries')
+    reject(lambda:m.qualify(base,repos,rev,set()),'Historical evidence not preserved')
     (release/'test-release.log').unlink()
     reject(lambda:m.qualify(base,repos,rev,{rev}),'Referenced')
     m.BASE=base;m.REPOS=repos;m.RECEIPTS=root/'receipts';m.RECEIPTS.mkdir()
@@ -417,3 +417,39 @@ with tempfile.TemporaryDirectory(prefix='gc-borrowed-inseme-') as td:
     (q/'node_modules/yaml').unlink();(q/'node_modules/yaml').symlink_to(runtime)
     reject(lambda:m.qualify_borrowed_inseme_source(repos,rev,q),'generated link differs')
 print('BORROWED_INSEME_SOURCE_GC_TEST_PASS')
+
+with tempfile.TemporaryDirectory(prefix='gc-historical-evidence-') as td:
+    import shutil
+    root=Path(td).resolve();repos=root/'repos';repos.mkdir()
+    m.RECEIPTS=root/'receipts';m.RECEIPTS.mkdir(mode=0o700)
+    m.TARGET='mcp-cogentia'
+    base=root/'releases';base.mkdir()
+    for name,branch in [('cogentia','main'),('Inox','master')]:
+        q=repos/name;q.mkdir();git(q,'init','-b',branch)
+        (q/'source.txt').write_text(name+' source')
+        if name=='Inox':
+            (q/'experiments/javascript-inox').mkdir(parents=True)
+            (q/'experiments/javascript-inox/main.js').write_text('export {};')
+        git(q,'add','.');git(q,'-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-m','source')
+        git(q,'update-ref','refs/remotes/origin/'+branch,git(q,'rev-parse','HEAD'))
+    rev=git(repos/'cogentia','rev-parse','HEAD');p=base/rev;p.mkdir()
+    shutil.copytree(repos/'cogentia',p/'cogentia',ignore=shutil.ignore_patterns('.git'))
+    (p/'cogentia/REVISION').write_text(rev+'\n')
+    (p/'Inox').mkdir()
+    shutil.copytree(repos/'Inox/experiments',p/'Inox/experiments')
+    (p/'Inox/REVISION').write_text(git(repos/'Inox','rev-parse','HEAD')+'\n')
+    shared=root/'shared';shared.mkdir()
+    (p/'inseme').symlink_to(shared);(p/'cogentia/node_modules').symlink_to(shared)
+    assert m.qualify(base,repos,rev,set())['manifest']['schema']=='operium.historical-source-only/v1'
+    (p/'test-release.log').write_text('historical test')
+    reject(lambda:m.qualify(base,repos,rev,set()),'Historical evidence not preserved')
+    evidence=m.RECEIPTS/'living-code-retired-evidence';evidence.mkdir(mode=0o700)
+    (evidence/rev).mkdir(mode=0o700)
+    f=evidence/rev/'test-release.log';f.write_text('historical test');f.chmod(0o600)
+    assert m.qualify(base,repos,rev,set())['preserved_evidence']['test-release.log']['sha256']==m.digest(f.read_bytes())
+    f.write_text('historical fake')
+    reject(lambda:m.qualify(base,repos,rev,set()),'Historical evidence differs')
+    f.write_text('historical test')
+    (p/'Inox/experiments/javascript-inox/main.js').unlink()
+    reject(lambda:m.qualify(base,repos,rev,set()),'Source differs')
+print('HISTORICAL_INOX_PROJECTION_AND_EVIDENCE_GC_TEST_PASS')

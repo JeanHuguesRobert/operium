@@ -61,10 +61,10 @@ def git(repo, *args):
                                    stderr=subprocess.DEVNULL,timeout=30)
 
 
-def archive_equal(repo, revision, directory, extras, verified_tree=None):
+def archive_equal(repo, revision, directory, extras, verified_tree=None, *, projection=None):
     require(not directory.is_symlink() and directory.is_dir(), 'Invalid source root')
     expected = set()
-    proc = subprocess.Popen(['git', '-C', str(repo), 'archive', revision],
+    proc = subprocess.Popen(['git', '-C', str(repo), 'archive', revision, *([projection] if projection else [])],
                             stdout=subprocess.PIPE)
     try:
         with tarfile.open(fileobj=proc.stdout, mode='r|*') as tar:
@@ -190,7 +190,7 @@ def live_refs(name_pattern=r'[a-f0-9]{40}'):
     return refs
 
 
-def verify_published_source(repos, name, revision, directory, extras, verified_tree=None):
+def verify_published_source(repos, name, revision, directory, extras, verified_tree=None, *, projection=None):
     branch = 'origin/master' if name == 'Inox' else 'origin/main'
     require(isinstance(revision,str) and SHA.fullmatch(revision), 'Invalid source revision')
     marker = directory/'REVISION'
@@ -200,11 +200,39 @@ def verify_published_source(repos, name, revision, directory, extras, verified_t
                             revision,branch],stdout=subprocess.DEVNULL,
                            stderr=subprocess.DEVNULL).returncode == 0,
             'Source is not in published history')
-    archive_equal(repos/name,revision,directory,extras,verified_tree)
+    archive_equal(repos/name,revision,directory,extras,verified_tree,projection=projection)
+
+
+def preserved_release_evidence(release, rev, relative):
+    # A retirement receipt may refer to a private, byte-exact historical
+    # record, never to an arbitrary extra or a replacement runtime.
+    require(release.name==rev and SHA.fullmatch(rev) and relative in
+            ('test-release.log','cogentia/.cogentia/accounting/spend.ndjson'),
+            'Unexpected historical evidence')
+    original=release/relative
+    root=RECEIPTS/'living-code-retired-evidence'
+    preserved=root/rev/relative
+    require(original.is_file() and not original.is_symlink() and
+            original.resolve()==original and preserved.is_file() and
+            not preserved.is_symlink() and preserved.resolve()==preserved,
+            'Historical evidence not preserved')
+    st=preserved.stat()
+    require(root.is_dir() and root.stat().st_uid==os.getuid() and
+            stat.S_IMODE(root.stat().st_mode)==0o700 and
+            st.st_uid==os.getuid() and stat.S_IMODE(st.st_mode)==0o600 and
+            st.st_size<=1024*1024 and original.stat().st_size==st.st_size,
+            'Historical evidence not private or bounded')
+    raw=preserved.read_bytes()
+    require(original.read_bytes()==raw,'Historical evidence differs')
+    return {'path':str(preserved),'sha256':digest(raw),'bytes':len(raw)}
 
 
 def qualify_historical(base,repos,rev,p):
     names=set(q.name for q in p.iterdir())
+    evidence={}
+    if p.name==rev and 'test-release.log' in names:
+        evidence['test-release.log']=preserved_release_evidence(p,rev,'test-release.log')
+        names.remove('test-release.log')
     require({'cogentia','inseme'} <= names <= {'cogentia','Inox','inseme','operium'},
             'Unexpected historical release entries')
     links={}
@@ -215,7 +243,12 @@ def qualify_historical(base,repos,rev,p):
             marker=q/'REVISION'
             require(not marker.is_symlink(),'Invalid revision marker')
             dep=marker.read_text().strip()
-            verify_published_source(repos,name,dep,q,{'REVISION'})
+            projection=None
+            if (p.name==rev and {f.name for f in q.iterdir()}=={'REVISION','experiments'}
+                and (q/'experiments').is_dir() and not (q/'experiments').is_symlink()
+                and {f.name for f in (q/'experiments').iterdir()}=={'javascript-inox'}):
+                projection='experiments/javascript-inox'
+            verify_published_source(repos,name,dep,q,{'REVISION'},projection=projection)
         else:
             require(q.is_symlink() and q.is_dir(),'Not a thin release: '+name)
             links[name]=os.readlink(q)
@@ -224,6 +257,10 @@ def qualify_historical(base,repos,rev,p):
     links['cogentia/node_modules']=os.readlink(link)
     events=events_runtime_proof(app)
     extras={'REVISION','node_modules'}
+    spend='.cogentia/accounting/spend.ndjson'
+    if p.name==rev and os.path.lexists(app/spend):
+        evidence['cogentia/'+spend]=preserved_release_evidence(p,rev,'cogentia/'+spend)
+        extras.add(spend)
     if events:
         extras.add(EVENTS_MODULES)
         if not events['owned_duplicate']:links[EVENTS_MODULES]=os.readlink(app/EVENTS_MODULES)
@@ -232,7 +269,8 @@ def qualify_historical(base,repos,rev,p):
     st=p.stat()
     return {'revision':rev,'device':st.st_dev,'inode':st.st_ino,'mtime_ns':st.st_mtime_ns,
             'manifest_sha256':None,'manifest':{'schema':'operium.historical-source-only/v1','desired':rev},
-            'links':links,**({'events_runtime':events} if events else {})}
+            'links':links,**({'events_runtime':events} if events else {}),
+            **({'preserved_evidence':evidence} if evidence else {})}
 
 
 def dependency_tree_digest(root):
