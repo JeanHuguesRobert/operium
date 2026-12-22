@@ -19,7 +19,9 @@ const dbPath = path.join(tmpDir, "node_memory.sqlite");
 
 try {
   const onaPort = await startMockService({ ok: true, service: "operium-node-agent" });
-  const gatewayPort = await startMockService({ ok: true, service: "agent-cli-gateway" });
+  const gatewayEnv = path.join(tmpDir, "gateway.env");
+  fs.writeFileSync(gatewayEnv, "AGENT_GATEWAY_TOKEN=fixture-gateway\n");
+  const gatewayPort = await startMockService({ ok: true, service: "agent-cli-gateway" }, "Bearer fixture-gateway");
   const inoxPort = await startMockService({ ok: true, service: "inox-serve" });
   const guidePort = await startMockService({
     ok: true,
@@ -43,7 +45,7 @@ try {
       resource_id: "resource://test-thinkpad",
       hostname: "test-thinkpad",
       capabilities: ["agent.cli.gateway", "inox-serve"],
-      agent_gateway: { port: gatewayPort },
+      agent_gateway: { port: gatewayPort, secrets_file: gatewayEnv },
       transport: {
         local_url: `http://127.0.0.1:${inoxPort}`,
         inox_serve_port: inoxPort,
@@ -56,6 +58,7 @@ try {
     onaPort,
     env: {
       COGENTIA_BLACKBOARD_URL: `http://127.0.0.1:${aggregatorPort}/ops/blackboard`,
+      COGENTIA_API_KEY: "fixture-unrelated",
       ONA_GUIDE_HEALTH_URL: `http://127.0.0.1:${guidePort}/guide/health`,
     },
     timeoutMs: 3000,
@@ -205,11 +208,12 @@ function cycleAllOk() {
   ];
 }
 
-function startMockService(body) {
+function startMockService(body, expectedAuth) {
   return new Promise((resolve) => {
     const server = http.createServer((req, res) => {
-      const payload = JSON.stringify(body);
-      res.writeHead(200, { "Content-Type": "application/json" });
+      const authorized = !expectedAuth || req.headers.authorization === expectedAuth;
+      const payload = JSON.stringify(authorized ? body : {ok:false,error:"unauthorized"});
+      res.writeHead(authorized ? 200 : 401, { "Content-Type": "application/json" });
       res.end(payload);
     });
     server.listen(0, "127.0.0.1", () => {
