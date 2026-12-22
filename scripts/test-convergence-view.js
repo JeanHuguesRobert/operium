@@ -82,3 +82,40 @@ test('ONA retains a fresh Living Code blocker without reporting convergence',asy
  assert.equal(r.items[0].converged,false);
  assert.equal(r.items[0].runtime_mode,'living_code');
 });
+
+import {openNodeMemoryDb} from '../lib/node-agent/db.js';
+import {syncScheduledJobs,wakeScheduledJob} from '../lib/node-agent/job-scheduler.js';
+import {readMaintenanceWakeBuffer} from '../lib/node-agent/convergence-view.js';
+test('maintenance buffer is a projection of unacknowledged wakes and prevents stale green',async()=>{
+ const {db}=openNodeMemoryDb({dbPath:':memory:'});
+ try{
+  const jobId='convergence:mcp-cogentia';
+  syncScheduledJobs(db,[{job_id:jobId,kind:'script',enabled:true,interval_ms:60000,config:{script:'fixture'}}]);
+  const at=new Date().toISOString();
+  const prior={ok:true,state:'verified',desired:'a'.repeat(40),active:'a'.repeat(40),observed_at:at};
+  db.prepare('UPDATE scheduled_jobs SET last_run_at=?,last_ok=1 WHERE job_id=?').run(at,jobId);
+  db.prepare('INSERT INTO event_log(kind,detail_json,logged_at,expires_at) VALUES(?,?,?,?)').run('ona.job.completed',JSON.stringify({job_id:jobId,ok:true,detail:prior}),at,at);
+  const read=async()=> (await readNodeConvergence({hostname:'fixture'},db)).items[0];
+  assert.deepEqual(readMaintenanceWakeBuffer(db,jobId),{pending:0,oldest_pending_at:null});
+  assert.equal((await read()).converged,true);
+  wakeScheduledJob(db,{jobId,observationRef:'private-fixture-locator'});
+  wakeScheduledJob(db,{jobId,observationRef:'fixture-second'});
+  const pending=await read();
+  assert.equal(pending.wake_buffer.pending,2);
+  assert.equal(pending.converged,null);
+  assert.equal(pending.state,'pending_wake');
+  assert.equal(pending.last_state,'verified');
+  const peer=projectPeerConvergence({schema:'operium.node.convergence.v1',items:[pending]});
+  assert.equal(peer.items[0].state,'pending_wake');
+  assert.equal(peer.items[0].converged,null);
+  assert.ok(pending.wake_buffer.oldest_pending_at);
+  assert.ok(!JSON.stringify(pending).includes('private-fixture-locator'));
+  const frontier=db.prepare("SELECT MAX(seq) AS seq FROM cop_events WHERE kind='ona.job.wake.v1'").get().seq;
+  db.prepare('INSERT INTO cop_events(id,kind,envelope_json,created_at) VALUES(?,?,?,?)').run('fixture-settlement','ona.job.wake.settled.v1',JSON.stringify({payload:{job_id:jobId,through_seq:frontier}}),at);
+  assert.equal((await read()).wake_buffer.pending,0);
+  assert.equal((await read()).converged,true);
+  wakeScheduledJob(db,{jobId,observationRef:'fixture-third'});
+  assert.equal((await read()).wake_buffer.pending,1);
+  assert.equal((await read()).converged,null);
+ }finally{db.close();}
+});

@@ -140,6 +140,14 @@ the existing reconciliation worker, not a replay of a historical command.
 The pilot writes a start breadcrumb to the existing bounded event journal;
 an invocation with no completion cannot inherit its previous green view.
 
+NASA projects the maintenance buffer from the wake and settlement stream:
+`wake_buffer.pending` and `oldest_pending_at`, without exposing individual
+observation references. A pending wake supersedes a previously verified
+or current state with `pending_wake`; `last_state` retains the last
+observation, while `converged` remains unknown until reconciliation.
+The fleet projection preserves this distinction. No duplicate lifecycle
+state is stored.
+
 No new service, queue table, scheduler, privileged effect or mandate is
 introduced. This is a node-local wake/evidence contract, not a new
 canonical COP claim or an exactly-once effect guarantee. The production
