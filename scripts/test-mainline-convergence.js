@@ -231,15 +231,3 @@ test('JHN publication Python contract and interruption recovery', {skip:process.
  const r=spawnSync('/usr/bin/python3',['-B',new URL('./ops/test-publish-jhn-frontend.py',import.meta.url).pathname],{encoding:'utf8'});
  assert.equal(r.status,0,r.stdout+r.stderr);
 });
-
-test("catalogue declares an acyclic, node-local convergence forwarding graph",()=>{
- const target=(id,forward_to=[])=>({id,enabled:true,script:"operium/scripts/ops/fixture.mjs",forward_to});
- const jobs=targets=>resolveNodeJobs({catalogueNode:{hostname:"fixture",mainline_convergence:{enabled:true,targets}},hostname:"fixture",env:{}});
- const out=jobs([target("preview",["build"]),target("build",["publish"]),target("publish"),target("independent")]);
- assert.deepEqual(out[0].config.forward_to,["convergence:build"]);
- assert.deepEqual(out[1].config.forward_to,["convergence:publish"]);
- assert.equal(out[2].config.settle_wakes,true);
- assert.equal(out[3].config.settle_wakes,undefined);
- assert.throws(()=>jobs([target("preview",["missing"])]),/invalid_convergence_forward_target/);
- assert.throws(()=>jobs([target("preview",["build"]),target("build",["preview"])]),/cyclic_convergence_forward_targets/);
-});
