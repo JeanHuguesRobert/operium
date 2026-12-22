@@ -152,3 +152,18 @@ test('Living Code observes concurrent advance and rejects mismatched restart rec
  const g=livingFixture({badReceipt:true}),bad=reconcileLivingMcp(g.adapter);
  assert.equal(bad.ok,false);assert.equal(bad.state,'observation_failed');
 });
+
+test('Consent and independent ONA use the same canonical convergence contract',()=>{
+ for(const [key,root,health] of [
+  ['consent','/srv/cogentia/repos/cogentia',{ok:true,service:'cogentia-jhn-consent'}],
+  ['ona','/srv/cogentia/repos/operium',{ok:true,service:'operium-node-agent',node_id:'resource://fracta2'}]
+ ]){
+  const f=livingFixture(),h=f.adapter.health,inspect=f.adapter.inspect;
+  f.adapter.inspect=()=>({...inspect(),WorkingDirectory:root});
+  f.adapter.health=()=>({...health,source_at_startup:h().source_at_startup});
+  const result=reconcileLivingMcp(f.adapter,key);
+  assert.equal(result.ok,true,key);assert.equal(result.runtime_mode,'living_code');
+  assert.equal(result.active,b);
+  assert.deepEqual(f.calls,['sync:cogentia','sync:Inox','sync:inseme','sync:operium','preflight','restart']);
+ }
+});

@@ -206,6 +206,11 @@ function prepareMcpReleaseLocked(desired,{localApp=false}={}){
 // Fixed root selected by the owner in systemd. The SHA is observed, never
 // passed to a restart request or used to select a source directory.
 const canonicalMcp=path.join(repos,'cogentia');
+const livingTargets=Object.freeze({
+ mcp:{service:'mcp-cogentia.service',repo:'cogentia',root:canonicalMcp,port:8791,healthy:h=>h?.ok===true&&h?.mcp==='cogentia-mcp'},
+ consent:{service:'cogentia-jhn-consent.service',repo:'cogentia',root:canonicalMcp,port:8796,healthy:h=>h?.ok===true&&h?.service==='cogentia-jhn-consent'},
+ ona:{service:'operium-node-agent.service',repo:'operium',root:path.join(repos,'operium'),port:8794,healthy:h=>h?.ok===true&&h?.service==='operium-node-agent'&&h?.node_id==='resource://fracta2'}
+});
 const livingBranches={cogentia:'main',...reposSpec};
 export function livingSourcePlan(local,desired,startup=null){
  const keys=Object.keys(livingBranches);
@@ -231,21 +236,21 @@ export function livingPreparationRequired(paths){
  return paths.some(p=>/(^|\/)(package\.json|[^/]*lock\.(json|yaml|yml)|deno\.lock|pnpm-workspace\.yaml|\.npmrc|\.pnpmfile\.cjs|tsconfig[^/]*\.json)$/.test(p)||
   /(^|\/)(deploy\/mcp-(events|inseme)-runtime|packages\/cop-core|scripts\/build[^/]*)(\/|$)/.test(p));
 }
-function inspectLivingUnit(){
- const raw=run('systemctl',['show','mcp-cogentia.service','-p','WorkingDirectory','-p','MainPID','-p','ActiveState']);
+function inspectLivingUnit(target=livingTargets.mcp){
+ const raw=run('systemctl',['show',target.service,'-p','WorkingDirectory','-p','MainPID','-p','ActiveState']);
  return Object.fromEntries(raw.split('\n').map(l=>[l.slice(0,l.indexOf('=')),l.slice(l.indexOf('=')+1)]));
 }
 function livingDesired(){return Object.fromEntries(Object.entries(livingBranches).map(([name,branch])=>[name,remoteHead(name,branch)]));}
-function livingHealth(){try{return JSON.parse(run('curl',['-fsS','--max-time','5','http://127.0.0.1:8791/health']));}catch{return null;}}
-const healthyMcp=h=>h?.ok===true&&h?.mcp==='cogentia-mcp';
-const livingUnitValid=u=>u?.WorkingDirectory===canonicalMcp&&u.ActiveState==='active'&&/^[1-9][0-9]*$/.test(u.MainPID||'');
-export function reconcileLivingMcp(a){
+function livingHealth(target=livingTargets.mcp){try{return JSON.parse(run('curl',['-fsS','--max-time','5','http://127.0.0.1:'+target.port+'/health']));}catch{return null;}}
+const livingUnitValid=(u,target)=>u?.WorkingDirectory===target.root&&u.ActiveState==='active'&&/^[1-9][0-9]*$/.test(u.MainPID||'');
+export function reconcileLivingMcp(a,key='mcp'){
+ const target=livingTargets[key];if(!target)throw Error('unknown_living_service');
  let local=a.observe(),desired=a.desired(),h=a.health();
- const detail=()=>({runtime_mode:'living_code',desired:desired.cogentia,installed_revision:local.cogentia?.revision??null,
-   active:h?.source_at_startup?.cogentia?.revision??null,revisions:desired,observed_at:new Date().toISOString()});
+ const detail=()=>({runtime_mode:'living_code',desired:desired[target.repo],installed_revision:local[target.repo]?.revision??null,
+   active:h?.source_at_startup?.[target.repo]?.revision??null,revisions:desired,observed_at:new Date().toISOString()});
  const finish=(state,ok,extra={})=>({...detail(),state,ok,...extra});
  const before=a.inspect();
- if(!livingUnitValid(before))return finish('observation_failed',false,{error:'canonical_unit_not_active'});
+ if(!livingUnitValid(before,target))return finish('observation_failed',false,{error:'canonical_unit_not_active'});
  let plan=livingSourcePlan(local,desired,h?.source_at_startup);
  if(plan.blocked.length)return finish('source_sync_blocked',false,{blocked:plan.blocked});
  if(!plan.startupKnown)return finish('startup_observation_required',false);
@@ -257,7 +262,7 @@ export function reconcileLivingMcp(a){
   if(!['CURRENT','FAST_FORWARDED'].includes(result.status))return finish('source_sync_blocked',false,{blocked:[name],sync_status:result.status});
  }
  local=a.observe();desired=a.desired();h=a.health();
- plan=livingMcpDecision({local,desired,startup:h?.source_at_startup,healthy:healthyMcp(h)});
+ plan=livingMcpDecision({local,desired,startup:h?.source_at_startup,healthy:target.healthy(h)});
  if(plan.state==='current')return finish('current',true);
  if(plan.state!=='restart_required')return finish(plan.state,false,{blocked:plan.blocked});
  const pending=plan.changed.filter(name=>a.needsPreparation(name,h.source_at_startup[name].revision,desired[name]));
@@ -266,20 +271,20 @@ export function reconcileLivingMcp(a){
  // Recheck after the preflight; concurrent changes must not be reported
  // as loaded, and the owner-controlled restart remains the only effect route.
  const after=a.inspect(),now=a.observe(),remote=a.desired();
- if(after.MainPID!==before.MainPID||!livingUnitValid(after)||
+ if(after.MainPID!==before.MainPID||!livingUnitValid(after,target)||
     JSON.stringify(now)!==JSON.stringify(local)||JSON.stringify(remote)!==JSON.stringify(desired))
    return finish('source_advanced',false);
  const receipt=a.restart();
  h=a.health();local=a.observe();desired=a.desired();
  const observed=a.inspect();
- plan=livingMcpDecision({local,desired,startup:h?.source_at_startup,healthy:healthyMcp(h)});
- const ok=receipt.ok===true&&receipt.new_pid===observed.MainPID&&observed.MainPID!==before.MainPID&&livingUnitValid(observed)&&plan.state==='current';
+ plan=livingMcpDecision({local,desired,startup:h?.source_at_startup,healthy:target.healthy(h)});
+ const ok=receipt.ok===true&&receipt.new_pid===observed.MainPID&&observed.MainPID!==before.MainPID&&livingUnitValid(observed,target)&&plan.state==='current';
  return finish(ok?'verified':receipt.ok===true?'observation_failed':receipt.state||'observation_failed',ok,{receipt:receipt.request_id??null,error:receipt.error??null});
 }
-async function livingAdapters(){
+async function livingAdapters(target=livingTargets.mcp){
  const {observeMcpSources}=await import(pathToFileURL(path.join(canonicalMcp,'scripts/lib/mcp-source-observation.js')).href);
  const {syncExistingRepo}=await import(pathToFileURL(path.join(canonicalMcp,'scripts/ops/git-sync-clean-repos.js')).href);
- return {observe:()=>observeMcpSources(canonicalMcp),desired:livingDesired,inspect:inspectLivingUnit,health:livingHealth,
+ return {observe:()=>observeMcpSources(canonicalMcp),desired:livingDesired,inspect:()=>inspectLivingUnit(target),health:()=>livingHealth(target),
   sync:(name,expected)=>syncExistingRepo(path.join(repos,name),{apply:true,beforeMerge:({initial,remote})=>
    remote===expected&&!livingPreparationRequired(run('git',['-C',path.join(repos,name),'diff','--name-only','-z','--no-renames',initial,remote]).split('\0').filter(Boolean))}),
   needsPreparation:(name,from,to)=>{
@@ -290,10 +295,16 @@ async function livingAdapters(){
    catch{fetchPublished(name,livingBranches[name],to);}
    return livingPreparationRequired(run('git',['-C',path.join(repos,name),'diff','--name-only','-z','--no-renames',from,to]).split('\0').filter(Boolean));
   },
-  preflight:()=>run(process.execPath,['scripts/ops/check-mcp-release.js'],{cwd:canonicalMcp,timeout:120000}),
+  preflight:()=>{
+   if(target.repo==='operium'){
+    run(process.execPath,['--test','scripts/test-mainline-convergence.js','scripts/test-convergence-view.js'],{cwd:target.root,timeout:60000});
+    run(process.execPath,['scripts/test-ona-status.js'],{cwd:target.root,timeout:60000});
+    run(process.execPath,['scripts/test-nasa-portal.js'],{cwd:target.root,timeout:30000});
+   }else run(process.execPath,['scripts/ops/check-mcp-release.js'],{cwd:canonicalMcp,timeout:120000});
+  },
   restart:()=>{
-   const request_id='living-mcp-'+randomUUID();
-   try{return JSON.parse(run(process.execPath,['scripts/super/service-restart-client.mjs','mcp-cogentia.service',request_id],{cwd:canonicalMcp,timeout:150000}));}
+   const request_id='living-'+target.repo+'-'+randomUUID();
+   try{return JSON.parse(run(process.execPath,['scripts/super/service-restart-client.mjs',target.service,request_id],{cwd:canonicalMcp,timeout:150000}));}
    catch(e){try{return JSON.parse(String(e.stdout||''));}catch{throw Error('restart_outcome_unknown: '+request_id);}}
   }};
 }
@@ -323,7 +334,16 @@ function reconcileMcpLocked(){
 }
 // Independent CLI caller only: do not restart the currently executing ONA
 // scheduler from inside its own job. Both services share lifecycle exclusion.
-export function reconcileOna(){
+export async function reconcileOna(){
+ const target=livingTargets.ona;
+ if(inspectLivingUnit(target).WorkingDirectory===target.root){
+  const adapter=await livingAdapters(target);
+  return withReleaseLifecycleLock(()=>reconcileLivingMcp(adapter,'ona'));
+ }
+ // Do not fabricate another release to migrate a service after MCP has
+ // adopted its fixed checkout. That unit change belongs to its owner.
+ if(inspectLivingUnit().WorkingDirectory===canonicalMcp)
+  return {ok:false,state:'owner_migration_required',runtime_mode:'living_code'};
  return withReleaseLifecycleLock(()=>{
   if(process.platform!=='linux')throw Error('unsupported_node');
   const root=path.join(path.dirname(base),'operium-node-agent');
@@ -420,6 +440,13 @@ export function convergenceException(error){
 async function workerResult(){
   try{
    const detail=await reconcileMcp();
+   if(detail.ok&&detail.runtime_mode==='living_code'){
+    const target=livingTargets.consent;
+    if(inspectLivingUnit(target).WorkingDirectory===target.root){
+     const adapter=await livingAdapters(target);
+     detail.consent=withReleaseLifecycleLock(()=>reconcileLivingMcp(adapter,'consent'));
+    }
+   }
    if(detail.ok&&detail.runtime_mode!=='living_code'){
     // Repair only a proven duplicate owner-local preparation; the protected
     // collector retains its independent preparation_present guard.
@@ -447,7 +474,7 @@ export async function runScheduledHeartbeat(){
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  const args=process.argv.slice(2);
  if(args.length===1&&args[0]==='--deploy-ona'){
-  try{const r=reconcileOna();console.log(JSON.stringify(r));process.exitCode=r.ok?0:1;}
+  try{const r=await reconcileOna();console.log(JSON.stringify(r));process.exitCode=r.ok?0:1;}
   catch(e){console.error(JSON.stringify({ok:false,error:String(e.message).split('\n')[0]}));process.exitCode=1;}
  }else if(args.length===1&&args[0]==='--check-living-code'){
   try{

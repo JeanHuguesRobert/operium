@@ -151,13 +151,19 @@ try {
   assert.equal(workerResult.ok, true);
   assert.equal(workerResult.cycle.probes.filter(probe => probe.skipped).length, 5);
 
+  const sourceAtStartup={operium:{branch:"main",revision:"a".repeat(40),dirty:false}};
   const httpServer = createOnaHttpServer({
     config,
     db,
     startedAt: new Date().toISOString(),
+    sourceAtStartup,
     getNodeId: () => "resource://test-thinkpad",
   });
   const apiPort = await listenEphemeral(httpServer);
+  const apiHealth = await fetchJson(`http://127.0.0.1:${apiPort}/health`, {
+    headers: { Authorization: "Bearer read-test-token" },
+  });
+  assert.deepEqual(apiHealth.source_at_startup,sourceAtStartup);
   const apiStatus = await fetchJson(`http://127.0.0.1:${apiPort}/node/status`, {
     headers: { Authorization: "Bearer read-test-token" },
   });

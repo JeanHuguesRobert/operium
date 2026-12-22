@@ -13,6 +13,10 @@ import { attachNavigationAssistantGateway } from "../lib/node-agent/navigation-g
 import { attachCommissionedWorkWake } from "../lib/node-agent/commissioned-work-wake.js";
 
 const startedAt = new Date().toISOString();
+// Published source observation at startup; no repository version selection.
+const sourceAtStartup = import.meta.url === "file:///srv/cogentia/repos/operium/bin/operium-node-agent.js"
+  ? (await import("../../cogentia/scripts/lib/mcp-source-observation.js")).observeMcpSources(undefined,undefined,{publishedOnly:true})
+  : null;
 
 function printHelp() {
   console.log(`operium-node-agent — FractaNode control-plane daemon
@@ -114,6 +118,7 @@ async function main() {
     db,
     graphDb,
     startedAt,
+    sourceAtStartup,
     getNodeId: () => worker.getIdentity().node_id,
     runProbe: (options) => worker.runCycle(options),
     incarnation,
