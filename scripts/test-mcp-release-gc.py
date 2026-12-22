@@ -477,3 +477,39 @@ with tempfile.TemporaryDirectory(prefix='gc-reproduced-cop-build-') as td:
     (dist/'unexpected').symlink_to('/tmp')
     reject(lambda:m.verify_reproduced_cop_build(source,rev),'Unexpected COP build output entry')
 print('REPRODUCED_COP_BUILD_GC_TEST_PASS')
+
+with tempfile.TemporaryDirectory(prefix='gc-pnpm-duplicate-') as td:
+    root=Path(td).resolve();m.RECEIPTS=root/'receipts';m.RECEIPTS.mkdir(mode=0o700)
+    evidence=m.RECEIPTS/'living-code-retired-evidence';evidence.mkdir(mode=0o700)
+    base=root/'releases';base.mkdir()
+    rev='a'*40;witness='b'*40
+    for v in (rev,witness):
+        app=base/v/'cogentia'
+        tree=app/'node_modules';tree.mkdir(parents=True)
+        (tree/'package.js').write_text('export {};')
+        (tree/'alias').symlink_to('package.js')
+        (tree/'.modules.yaml').write_text('metadata '+v)
+        (tree/'.pnpm-workspace-state-v1.json').write_text('state '+v)
+    release=base/rev;tree=release/'cogentia/node_modules'
+    result=m.pnpm_duplicate_tree(tree)
+    assert result==m.pnpm_duplicate_tree(base/witness/'cogentia/node_modules')
+    reject(lambda:m.verify_pnpm_duplicate(base,release,{witness}),'proof missing')
+    metadata={}
+    for rel in m.PNPM_METADATA:
+        f=evidence/rev/'cogentia/node_modules'/rel
+        f.parent.mkdir(parents=True,exist_ok=True)
+        f.write_bytes((tree/rel).read_bytes());f.chmod(0o600)
+        metadata[rel]=m.digest(f.read_bytes())
+    proof=evidence/rev/'pnpm-duplicate.json'
+    proof.write_bytes(m.canonical({'schema':'operium.historical-pnpm-duplicate/v1',
+        'release':rev,'witness':witness,**result,'metadata_sha256':metadata}));proof.chmod(0o600)
+    assert m.verify_pnpm_duplicate(base,release,{witness})['files']==1
+    reject(lambda:m.verify_pnpm_duplicate(base,release,set()),'witness must remain protected')
+    (tree/'package.js').write_text('different')
+    reject(lambda:m.verify_pnpm_duplicate(base,release,{witness}),'pnpm duplicate differs')
+    (tree/'package.js').write_text('export {};')
+    (tree/'.modules.yaml').write_text('changed')
+    reject(lambda:m.verify_pnpm_duplicate(base,release,{witness}),'Historical evidence')
+    (tree/'external').symlink_to('/tmp')
+    reject(lambda:m.pnpm_duplicate_tree(tree),'Unexpected pnpm external link')
+print('PNPM_EXACT_DUPLICATE_GC_TEST_PASS')

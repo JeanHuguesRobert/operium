@@ -207,7 +207,9 @@ def preserved_release_evidence(release, rev, relative):
     # A retirement receipt may refer to a private, byte-exact historical
     # record, never to an arbitrary extra or a replacement runtime.
     require(release.name==rev and SHA.fullmatch(rev) and relative in
-            ('test-release.log','cogentia/.cogentia/accounting/spend.ndjson'),
+            ('test-release.log','cogentia/.cogentia/accounting/spend.ndjson',
+             'cogentia/node_modules/.modules.yaml',
+             'cogentia/node_modules/.pnpm-workspace-state-v1.json'),
             'Unexpected historical evidence')
     original=release/relative
     root=RECEIPTS/'living-code-retired-evidence'
@@ -530,6 +532,68 @@ def qualify_borrowed_inseme_source(repos, revision, source, derived=None):
     return links
 
 
+PNPM_METADATA=('.modules.yaml','.pnpm-workspace-state-v1.json')
+
+
+def pnpm_duplicate_tree(root):
+    # Compare exact payloads, modes and link texts, not a package-name list.
+    # The only excluded bytes are the two separately preserved metadata files.
+    require(root.is_dir() and not root.is_symlink() and root.resolve()==root,
+            'Invalid pnpm tree')
+    result=hashlib.sha256()
+    counts={'files':0,'links':0,'directories':0}
+    workspace_links={'.pnpm/node_modules/@cogentia/'+name:root.parent/'apps'/name
+                     for name in ('commons','contributive-service','personal')}
+    for p in sorted(root.rglob('*')):
+        rel=str(p.relative_to(root))
+        st=p.lstat()
+        if rel in PNPM_METADATA:
+            require(stat.S_ISREG(st.st_mode),'Invalid pnpm metadata')
+            continue
+        row={'path':rel,'mode':st.st_mode}
+        if stat.S_ISLNK(st.st_mode):
+            target=p.resolve(strict=True)
+            require(target.is_relative_to(root) or
+                    (rel in workspace_links and target==workspace_links[rel]),
+                    'Unexpected pnpm external link')
+            row['link']=os.readlink(p);counts['links']+=1
+        elif stat.S_ISREG(st.st_mode):
+            with p.open('rb') as f:row['sha256']=hashlib.file_digest(f,'sha256').hexdigest()
+            counts['files']+=1
+        elif stat.S_ISDIR(st.st_mode):
+            counts['directories']+=1
+        else:raise ValueError('Unexpected pnpm tree entry')
+        result.update(canonical(row))
+    require(counts['files']>0,'Empty pnpm tree')
+    return {'tree_sha256':result.hexdigest(),**counts}
+
+
+def verify_pnpm_duplicate(base, release, protected):
+    rev=release.name
+    require(SHA.fullmatch(rev) and release.parent==base,'Invalid pnpm release')
+    root=RECEIPTS/'living-code-retired-evidence'
+    p=root/rev/'pnpm-duplicate.json'
+    require(root.is_dir() and root.resolve()==root and root.stat().st_uid==os.getuid()
+            and stat.S_IMODE(root.stat().st_mode)==0o700 and p.is_file()
+            and p.resolve()==p and p.stat().st_uid==os.getuid()
+            and stat.S_IMODE(p.stat().st_mode)==0o600 and p.stat().st_size<=65536,
+            'Not a thin release: pnpm duplicate proof missing')
+    raw=p.read_bytes()
+    receipt=json.loads(raw);witness=receipt.get('witness')
+    require(isinstance(witness,str) and SHA.fullmatch(witness) and witness!=rev
+            and witness in protected,'pnpm witness must remain protected')
+    source=release/'cogentia/node_modules';other=base/witness/'cogentia/node_modules'
+    observed=pnpm_duplicate_tree(source)
+    require(pnpm_duplicate_tree(other)==observed,'pnpm duplicate differs')
+    metadata={rel:preserved_release_evidence(release,rev,'cogentia/node_modules/'+rel)
+              for rel in PNPM_METADATA}
+    expected={'schema':'operium.historical-pnpm-duplicate/v1','release':rev,
+              'witness':witness,**observed,
+              'metadata_sha256':{k:v['sha256'] for k,v in metadata.items()}}
+    require(receipt==expected,'pnpm duplicate proof differs')
+    return {**expected,'receipt':str(p),'receipt_sha256':digest(raw)}
+
+
 def qualify(base, repos, rev, protected):
     if TARGET=='operium-node-agent':return qualify_ona(base,repos,rev,protected)
     require(SHA.fullmatch(rev) is not None and rev not in protected, 'Referenced or invalid revision')
@@ -582,17 +646,25 @@ def qualify(base, repos, rev, protected):
         sources = [('cogentia', rev, 'origin/main', {'REVISION','node_modules'}),
                    ('Inox', manifest['inox'], 'origin/master', {'REVISION'})]
     link = p/'cogentia/node_modules'
-    require(link.is_symlink() and link.is_dir(), 'Not a thin release: cogentia/node_modules')
-    links['cogentia/node_modules'] = os.readlink(link)
+    if link.is_symlink():
+        require(link.is_dir(), 'Not a thin release: cogentia/node_modules')
+        links['cogentia/node_modules'] = os.readlink(link)
+    else:
+        require(v2 and link.is_dir(),'Not a thin release: cogentia/node_modules')
+        derived['cogentia/pnpm']=verify_pnpm_duplicate(base,p,protected)
     events=events_runtime_proof(p/'cogentia')
     if events and not events['owned_duplicate']:
         links[EVENTS_MODULES]=os.readlink(p/'cogentia'/EVENTS_MODULES)
     for name, revision, branch, extras in sources:
         directory = p/name
         verified_tree=None
+        if name=='cogentia' and 'cogentia/pnpm' in derived:
+            verified_tree='node_modules'
         if name=='cogentia' and events:
             extras=extras|{EVENTS_MODULES}
-            if events['owned_duplicate']:verified_tree=EVENTS_MODULES
+            if events['owned_duplicate']:
+                require(verified_tree is None,'Multiple owned dependency trees')
+                verified_tree=EVENTS_MODULES
         require(not directory.is_symlink(), 'Source directory is a link')
         marker = directory/'REVISION'
         require(not marker.is_symlink() and marker.read_bytes() == (revision+'\n').encode(),
