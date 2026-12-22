@@ -64,3 +64,40 @@ test("rejected, spooled and ignored ingress never wakes; relay failure preserves
  assert.equal((await res.json()).wake.status,"deferred");
  assert.equal(calls,1);
 });
+
+test("mainline push is a coalescible observation, not a deployment revision selector",async()=>{
+ const {routeGithubWake,normalizeGithubWakeHint}=await import("../lib/node-agent/github-wake.js");
+ const {githubWakeHint}=await import("../runtimes/serverless/jhn-github-wake-relay.js");
+ const {db}=openNodeMemoryDb({dbPath:":memory:"});
+ try{
+  const job_id="convergence:mcp-cogentia";
+  syncScheduledJobs(db,[{job_id,kind:"script",enabled:true,interval_ms:60000,
+    config:{script:"fixture",github_wake:[{repository:"example/repo",event:"push",ref:"refs/heads/main"}]}}]);
+  const pushReceipt={...receipt,event:"push"};
+  const push={repository:{full_name:"example/repo"},deleted:false,ref:"refs/heads/main",after:"a".repeat(40)};
+  const h=githubWakeHint(pushReceipt,push);
+  assert.equal(h.action,"updated");
+  assert.equal(routeGithubWake(db,h).woken,1);
+  assert.equal(routeGithubWake(db,h).duplicates,1);
+  assert.equal(routeGithubWake(db,{...h,ref:"refs/heads/other"}).matched,0);
+  assert.equal(routeGithubWake(db,{...h,job_id:"arbitrary"}).ok,false);
+  assert.equal(normalizeGithubWakeHint({...h,after:"0".repeat(40)}),null);
+  assert.equal(githubWakeHint(pushReceipt,{...push,deleted:true}),null);
+  assert.equal(githubWakeHint(pushReceipt,{...push,ref:"refs/tags/v1"}),null);
+  const req=new Request("https://example.test/api/webhooks/github",{method:"POST",
+    headers:{"x-github-event":"push"},body:JSON.stringify(push)});
+  const res=await handleGithubWithWake(req,{ingress:async request=>{
+    await request.text();return Response.json(pushReceipt,{status:202});
+  },token,fetchImpl:async(url,options)=>{
+    const envelope=JSON.parse(options.body);
+    assert.equal(envelope.packet_type,GITHUB_WAKE_PACKET);
+    assert.equal(options.headers.authorization,"Bearer "+token);
+    return Response.json(routeGithubWake(db,envelope.payload));
+  }});
+  assert.equal((await res.json()).wake.duplicates,1);
+  const wakes=db.prepare("SELECT envelope_json FROM cop_events WHERE kind='ona.job.wake.v1'").all();
+  assert.equal(wakes.length,1);
+  assert.equal(JSON.stringify(wakes).includes(push.after),false);
+  assert.equal(listScheduledJobs(db)[0].config.script,"fixture");
+ }finally{db.close();}
+});

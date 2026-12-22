@@ -119,6 +119,39 @@ and the canonical inputs are ready. The root-owned broker is unchanged
 by this worker. Inox currently uses its historical master branch; no
 automatic branch rename. No additional scheduler or release registry.
 
+## Store, Process & Forward convergence — 22 December 2026
+
+The MCP pilot reuses the enrolled ONA job and the existing durable
+`ona.job.wake.v1` event stream as its buffer. A signed-ingress GitHub push
+observation on Cogentia main can wake that job when the existing scoped
+relay is enabled. It cannot authorize execution or select the revision
+to deploy. The worker observes current main, so several pending hints
+can be satisfied by one convergence, not one deployment per commit.
+Periodic polling remains the fallback.
+
+The due job survives a process exit before completion. Scheduler completion,
+the existing operational receipt and the pilot's wake settlement event
+are written in one SQLite transaction. A successful current/verified
+observation with matching desired and active revisions records
+`ona.job.wake.settled.v1` through the wake sequence captured before work.
+A later wake remains due; contention, failure and unknown outcomes do not
+settle it. The next ordinary invocation reobserves current reality through
+the existing reconciliation worker, not a replay of a historical command.
+The pilot writes a start breadcrumb to the existing bounded event journal;
+an invocation with no completion cannot inherit its previous green view.
+
+No new service, queue table, scheduler, privileged effect or mandate is
+introduced. This is a node-local wake/evidence contract, not a new
+canonical COP claim or an exactly-once effect guarantee. The production
+broker remains the authority for actual restart receipts. The process-death
+test uses a disposable SQLite database, real SIGKILL and a simulated
+service effect, not a live MCP restart. It proves that pending work
+survives the process and that an already observed effect need not repeat.
+Production ONA and relay convergence, a real MCP functional acceptance
+and resource measurements remain separate qualification gates.
+
+Tests: `node --test scripts/test-ona-job-wake.js scripts/test-ona-github-wake.js scripts/test-mainline-convergence.js scripts/test-convergence-view.js`.
+
 ## Per-node convergence targets — 11 December 2026
 
 [Operium #87](https://github.com/JeanHuguesRobert/operium/issues/87) extends

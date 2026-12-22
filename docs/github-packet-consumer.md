@@ -356,6 +356,14 @@ production configuration):
 ]
 ```
 
+A push observation may also match a local exact branch binding, e.g.
+`{"repository":"example/repo","event":"push","ref":"refs/heads/main"}`.
+Deleted branches, tags and invalid SHAs do not produce a wake. The pilot
+MCP convergence job binds Cogentia main on its enrolled node; the SHA
+in the hint is descriptive and is not copied into the job command or
+wake payload. Multiple deliveries coalesce through the existing due
+job. See [SPF convergence](release-runtime-and-restart-receipts.md#store-process--forward-convergence--22-december-2026).
+
 The hint contains no job ID, script, grant, or command. ONA selects matching
 jobs locally; the existing consumer independently re-reads authoritative
 GitHub state and enforces its grant and budget. A wake updates the existing

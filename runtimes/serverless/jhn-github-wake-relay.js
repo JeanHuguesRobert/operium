@@ -1,13 +1,19 @@
 // The original GitHub handler is responsible for HMAC, allowlist and durable COP append.
 // The relay sees only a minimal observation after a successful append, never a grant.
 const endpoint = "http://127.0.0.1:8794/node/cop";
-const supported = new Set(["issues","issue_comment","workflow_run"]);
+const supported = new Set(["issues","issue_comment","workflow_run","push"]);
 
 export function githubWakeHint(receipt,payload) {
   if (receipt?.accepted !== true || receipt.durable !== "appended" ||
       receipt.allowlist !== "allowed" || !supported.has(receipt.event) ||
       payload?.repository?.full_name !== receipt.repository) return null;
   const common = {delivery_id:receipt.delivery_id,repository:receipt.repository,event:receipt.event,action:payload.action};
+  if(receipt.event==="push"){
+    if(payload.deleted!==false || typeof payload.ref!=="string" ||
+       !/^refs\/heads\/[A-Za-z0-9._/-]{1,200}$/.test(payload.ref) ||
+       typeof payload.after!=="string" || !/^[a-f0-9]{40}$/.test(payload.after) || /^0+$/.test(payload.after)) return null;
+    return {...common,action:"updated",ref:payload.ref,after:payload.after};
+  }
   if (receipt.event === "workflow_run") {
     if (payload.action !== "completed") return null;
     const run=payload.workflow_run;
