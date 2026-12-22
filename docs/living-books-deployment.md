@@ -514,3 +514,37 @@ Le script propriétaire de transition retire uniquement la règle sudo dédiée
 et l'ancien exécuteur après vérification de la publication réelle.
 Cette transition n'est ni un nouveau gel ni un nouveau déployeur récurrent.
 Son état déployé doit être vérifié séparément.
+
+## SPF local compute reconciliation — 22 December 2026
+
+The provider-neutral Barons-Mariani build command is the production program;
+the existing ONA calendar can consume it using its ordinary convergence target.
+The local adapter is `scripts/ops/reconcile-living-books-build.mjs`, which
+runs a bounded, credential-environment-free Python subprocess. No new resident
+service, queue table, publication grant or scheduler is introduced.
+
+An enrolled local target observes published main and its committed Factory pin.
+It acquires committed build inputs without modifying the owner's dirty
+worktrees, checks the existing dependency lock, uses the dedicated incremental
+cache, and records verified output in
+`/var/lib/cogentia/state/living-books-compute/builds/<revision>`.
+The whole output inventory and build receipt are hashed; a staged result is
+committed atomically before ONA records completion. A later invocation verifies
+and reuses it, including after process interruption. The latest locator is a
+derived convenience, not a second work lifecycle. Incomplete staging is
+reconciled under the same local lock. Admission defers during host pressure,
+below 512 MiB available RAM or below 1 GiB free disk; the child has one
+110-second process-group deadline. Existing dependency preparation remains
+outside this job. Temporary Git worktrees here materialize build inputs, not
+alternative code versions.
+
+Initial enrollment uses a 15-minute reconciliation cadence. This is a local
+calendar consumer, not yet generic COP compute admission or a Barons-Mariani
+push subscription. The existing remote workflow stays available until the
+local production and publication path is qualified. Build verification never
+authorizes activation; retain the existing publication broker boundary.
+
+Reality test: 15 books, local cold reconciliation 25.52 s (94888 KiB measured
+peak RSS), subsequent current-result verification 1.67 s (52844 KiB peak RSS).
+These are per-process maximum RSS observations, not aggregate cgroup peaks.
+Tests: `python3 -B scripts/test-reconcile-living-books-build.py`.
