@@ -10,8 +10,8 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "operium-env-sync-"));
 try {
   const source = path.join(tmp, "source.env");
   const target = path.join(tmp, "target.env");
-  fs.writeFileSync(source, "SECRET=new-value\n");
-  fs.writeFileSync(target, "KEEP=yes\r\nSECRET=old-value\r\nSECRET=duplicate\r\n");
+  fs.writeFileSync(source, "export SECRET = new-value\n");
+  fs.writeFileSync(target, "KEEP=yes\r\n  export SECRET = old-value\r\nSECRET=duplicate\r\n# SECRET=comment\r\n");
 
   const result = spawnSync(process.execPath, [
     path.resolve("scripts/ops/sync-env-key.js"),
@@ -22,7 +22,7 @@ try {
 
   assert.equal(result.status, 0, result.stderr);
   assert.ok(!result.stdout.includes("new-value"));
-  assert.equal(fs.readFileSync(target, "utf8"), "KEEP=yes\r\nSECRET=new-value\r\n");
+  assert.equal(fs.readFileSync(target, "utf8"), "KEEP=yes\r\nSECRET=new-value\r\n# SECRET=comment\r\n");
 
   const repeat = spawnSync(process.execPath, [
     path.resolve("scripts/ops/sync-env-key.js"),
