@@ -46,3 +46,13 @@ test("hourly events use existing event log, with no duplicate within an hour", (
     assert.equal(readStorageTrend(db,sample(0,5)).estimated_hours_to_full,10);
   } finally {db.close();}
 });
+
+
+test("Android measures writable home, other platforms retain root, explicit override wins", () => {
+  const paths=[];
+  const opts={now, home:"/data/data/com.termux/files/home", env:{}, statfs: p => { paths.push(p); return { bsize:4096,blocks:100,bfree:52,bavail:52 }; }};
+  assert.equal(observeStorage({...opts,platform:"android"}).used_percent,48);
+  observeStorage({...opts,platform:"linux"});
+  observeStorage({...opts,platform:"android",env:{ONA_STORAGE_PATH:"/custom"}});
+  assert.deepEqual(paths,[opts.home,"/","/custom"]);
+});
