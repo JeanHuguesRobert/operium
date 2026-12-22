@@ -2,7 +2,7 @@
 title: Corpus replication topology
 author: Jean Hugues Noël Robert
 date: '2026-07-17'
-last_modified_at: '2026-12-10'
+last_modified_at: '2026-12-22'
 document_role: source
 document_kind: operational-design
 visibility: public
@@ -39,7 +39,7 @@ status: working-paper
 |---|---|---|---|
 | **`i7-thinkpad-jhr`** | Workstation (Win 11) | `C:\tweesic\` | Primary write authority, local dev, full repo checkouts |
 | **`fracta2`** | Cloud VPS (OCI ARM A1 Flex, 2 OCPU, 12 GB RAM) | `/srv/cogentia/repos/` | Provisional principal operational node; sole cloud replica, Guide, MCP, KasmVNC hosted browser, ONA node |
-| **`poco-jhr`** | Mobile (Termux Android) | `~/srv/cogentia/repos/` | Personal digital twin execution node (Agent John), synced via `fractanet-sync-repos-from-fracta.sh` |
+| **`poco-jhr`** | Mobile (Termux Android) | `~/srv/cogentia/repos/` | Personal digital twin execution node (Agent John), historical bootstrap via `fractanet-sync-repos-from-fracta.sh`; daily Git replication via ONA |
 | **`rpi3-view`** | Edge (RPi 3 Model B) | `/srv/cogentia/repos/` | Edge observation & portal node (18 GB free storage), ONA node, synced via `~/sync-repos.sh` |
 
 The original `fracta` node was destroyed, as reported by the Principal on 2026-11-27 ([Operium #77](https://github.com/JeanHuguesRobert/operium/issues/77)). Existing historical references and logical service names are not physical nodes.
@@ -78,6 +78,14 @@ mandate and a separate promotion workflow.
 When replicating across working checkouts (such as `fracta2`), synchronization tools MUST
 respect the Measured Risk invariant and avoid destructive flags (`--delete`) on active repos
 with local uncommitted WIP (`--ignore-existing` preserves local work).
+
+## Incremental Cognitive Backup — daily Git replication
+
+Git fetch is a distinct, incremental replication protocol; it does not require the snapshot manifest described above. The existing Cogentia `git-sync-clean-repos.js` runner fetches the advertised branches and tags of existing authorized repositories independently of worktree status. `--fetch-only --apply --receipt PATH` avoids checkout or merge. Deleted tracking references are retained, and an observed upstream non-fast-forward preserves the previous tracking tips by object identity before updating them. This is not a complete historical archive or a GitHub service backup.
+
+The private node catalogue declares `cognitive_backup` with `enabled`, `scheduler`, `repo_root`, `receipt_path`, and `interval_ms` (default 86,400,000). For `scheduler: ona`, the local matching node enrolls `backup:cognitive-git` in its existing ONA scheduler. The adapter executes the canonical workspace runner asynchronously and verifies a fresh receipt, reporting aggregate counts without exporting private repository names. Critical filesystem pressure prevents a new pass. The owner's native scheduled task remains the execution adapter when the ONA service identity is not the Git owner (`scheduler: owner-task`); do not duplicate credentials or run two independent daily backup tasks for the same scope merely to enforce scheduler symmetry.
+
+Fracta2 and the mobile Termux node use the ONA job. The Windows workstation retains its existing owner-account daily task with missed-run catch-up. The local receipt distinguishes fetched repositories from worktree convergence, failure, and absent origin. The next recovery test is to restore a complete selected working environment without GitHub; retained refs, LFS objects, Issues, and external metadata have distinct coverage and retention obligations. See [Operium #21](https://github.com/JeanHuguesRobert/operium/issues/21).
 
 ## Health and visibility
 
