@@ -119,3 +119,25 @@ test('maintenance buffer is a projection of unacknowledged wakes and prevents st
   assert.equal((await read()).converged,null);
  }finally{db.close();}
 });
+
+test('JHN convergence needs public bytes, current source or proven equivalent input, and fresh job evidence',async()=>{
+ const {db}=openNodeMemoryDb({dbPath:':memory:'});
+ try{
+  const id='convergence:jhn-frontend',a='a'.repeat(40),b='b'.repeat(40),at=new Date(now).toISOString();
+  syncScheduledJobs(db,[{job_id:id,kind:'script',enabled:true,interval_ms:180000,config:{script:'fixture'}}]);
+  const d={ok:true,state:'verified',desired:b,active:b,installed_revision:b,public_verified:true,observed_at:at};
+  function record(detail,ok=true){
+   db.prepare('UPDATE scheduled_jobs SET last_run_at=?,last_ok=? WHERE job_id=?').run(at,Number(ok),id);
+   db.prepare('INSERT INTO event_log(kind,detail_json,logged_at,expires_at) VALUES(?,?,?,?)').run('ona.job.completed',JSON.stringify({job_id:id,ok,detail}),at,at);
+  }
+  const read=async()=> (await readNodeConvergence({hostname:'fracta2'},db,{now,readOwnerReceipt:async()=>null})).items.find(x=>x.component==='jhn-frontend');
+  record(d);const p=await read();assert.equal(p.converged,true);
+  assert.equal(projectPeerConvergence({schema:'operium.node.convergence.v1',items:[p]},now).items[0].converged,true);
+  record({...d,active:a,installed_revision:a,source_compatible:true,state:'current'});assert.equal((await read()).converged,true);
+  record({...d,public_verified:false});assert.equal((await read()).converged,false);
+  record({...d,state:'awaiting_build',active:a,installed_revision:a});assert.equal((await read()).converged,false);
+  record({...d,state:'publication_unverified',ok:false},false);assert.equal((await read()).state,'publication_unverified');
+  db.prepare('INSERT INTO event_log(kind,detail_json,logged_at,expires_at) VALUES(?,?,?,?)').run('ona.job.started',JSON.stringify({job_id:id}),at,at);
+  assert.equal((await read()).state,'run_in_progress');
+ }finally{db.close();}
+});

@@ -211,3 +211,16 @@ test('failed or stale derived resource proof cannot cause restart',()=>{
   assert.ok(!f.calls.includes('restart'));assert.ok(!f.calls.includes('preflight'));
  }
 });
+
+// The unprivileged static publication adapter uses the existing ONA script target.
+test('JHN frontend target is enrolled only on its declared node',()=>{
+ const target={id:'jhn-frontend',enabled:true,script:'operium/scripts/ops/reconcile-jhn-frontend.mjs',interval_ms:180000};
+ const catalogueNode={hostname:'fracta2',resource_id:'resource://fracta2',mainline_convergence:{enabled:true,targets:[target]}};
+ const job=resolveNodeJobs({catalogueNode,hostname:'fracta2',env:{}}).find(j=>j.job_id==='convergence:jhn-frontend');
+ assert.equal(job.config.script,target.script);assert.equal(job.interval_ms,180000);
+ assert.equal(resolveNodeJobs({catalogueNode,hostname:'other',env:{}}).some(j=>j.job_id===job.job_id),false);
+});
+test('JHN publication Python contract and interruption recovery', {skip:process.platform!=='linux'},()=>{
+ const r=spawnSync('/usr/bin/python3',['-B',new URL('./ops/test-publish-jhn-frontend.py',import.meta.url).pathname],{encoding:'utf8'});
+ assert.equal(r.status,0,r.stdout+r.stderr);
+});
