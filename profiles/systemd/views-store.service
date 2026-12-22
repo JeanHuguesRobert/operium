@@ -1,0 +1,17 @@
+[Unit]
+Description=Cogentia public Views Store
+After=network.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/srv/cogentia/repos/cogentia
+Environment=PORT=3423
+Environment=VIEWS_BIND_HOST=127.0.0.1
+Environment=VIEWS_DIR=/srv/views
+ExecStart=/usr/local/bin/node /srv/cogentia/repos/cogentia/deploy/views-server/views-server.js
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

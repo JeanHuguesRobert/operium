@@ -4,6 +4,13 @@ https://cogentia.fractavolta.com, https://cop.fractavolta.com {
     handle @guide_and_ops {
         reverse_proxy 127.0.0.1:8791
     }
+    @views {
+        host cogentia.fractavolta.com
+        path /api/views /api/health /api/docs /api/docs.html /docs /views /views/* /favicon.svg /favicon.ico
+    }
+    handle @views {
+        reverse_proxy 127.0.0.1:3423
+    }
     handle / {
         redir https://cogentia.fractavolta.com/guide/ 302
     }
