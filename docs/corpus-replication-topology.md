@@ -87,6 +87,10 @@ The private node catalogue declares `cognitive_backup` with `enabled`, `schedule
 
 Fracta2 and the mobile Termux node use the ONA job. The Windows workstation retains its existing owner-account daily task with missed-run catch-up. The local receipt distinguishes fetched repositories from worktree convergence, failure, and absent origin. The next recovery test is to restore a complete selected working environment without GitHub; retained refs, LFS objects, Issues, and external metadata have distinct coverage and retention obligations. See [Operium #21](https://github.com/JeanHuguesRobert/operium/issues/21).
 
+### Non-Git source artifacts
+
+The GitHub issue observation adapter (`scripts/ops/github-issue-backup.py`) retains provider representations and content-addressed manifests, not a second packet identity or event ledger. Its physical reads and writes use [COP ArtifactStore](https://github.com/JeanHuguesRobert/inseme/blob/main/packages/cop-core/src/cop-event-artifacts.js) through the local batch CLI. Existing flat gzip JSON objects and uncompressed JSON manifests are mounted in place: SHA-256 refers to the exact logical bytes before compression. No migration or duplicate storage is required. The canonical workspace Inseme checkout supplies the CLI; an independently selected local binding may be specified via `COP_ARTIFACT_STORE_CLI`. The Python adapter remains responsible for GitHub pagination, observation completeness and manifest semantics. The COP store owns atomic publication and digest verification. `--verify` needs no GitHub connection. See Operium #21 for actual replication and recovery evidence. The Issue capture cadence and peer transport remain separate from the Git fetch job until qualified.
+
 ## Health and visibility
 
 Operium verifies freshness, schema compatibility, completeness, and public/private
