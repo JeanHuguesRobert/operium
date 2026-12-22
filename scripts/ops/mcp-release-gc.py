@@ -6,6 +6,7 @@ protected broker deployment lock and the owner-local lifecycle flock.
 Preserve unique material and shared runtime trees.
 """
 import argparse
+import base64
 import hashlib
 import fcntl
 import json
@@ -535,7 +536,7 @@ def qualify_borrowed_inseme_source(repos, revision, source, derived=None):
 PNPM_METADATA=('.modules.yaml','.pnpm-workspace-state-v1.json')
 
 
-def pnpm_duplicate_tree(root):
+def pnpm_duplicate_tree(root, *, observe_file=None):
     # Compare exact payloads, modes and link texts, not a package-name list.
     # The only excluded bytes are the two separately preserved metadata files.
     require(root.is_dir() and not root.is_symlink() and root.resolve()==root,
@@ -549,6 +550,7 @@ def pnpm_duplicate_tree(root):
         st=p.lstat()
         if rel in PNPM_METADATA:
             require(stat.S_ISREG(st.st_mode),'Invalid pnpm metadata')
+            if observe_file is not None:observe_file(p,rel,st)
             continue
         row={'path':rel,'mode':st.st_mode}
         if stat.S_ISLNK(st.st_mode):
@@ -558,7 +560,9 @@ def pnpm_duplicate_tree(root):
                     'Unexpected pnpm external link')
             row['link']=os.readlink(p);counts['links']+=1
         elif stat.S_ISREG(st.st_mode):
-            with p.open('rb') as f:row['sha256']=hashlib.file_digest(f,'sha256').hexdigest()
+            if observe_file is None:
+                with p.open('rb') as f:row['sha256']=hashlib.file_digest(f,'sha256').hexdigest()
+            else:row['sha256']=observe_file(p,rel,st)
             counts['files']+=1
         elif stat.S_ISDIR(st.st_mode):
             counts['directories']+=1
@@ -566,6 +570,75 @@ def pnpm_duplicate_tree(root):
         result.update(canonical(row))
     require(counts['files']>0,'Empty pnpm tree')
     return {'tree_sha256':result.hexdigest(),**counts}
+
+
+PNPM_STORE_FILES=Path.home()/'.local/share/pnpm/store/v11/files'
+PNPM_RESIDUAL_METADATA=(*PNPM_METADATA,'.pnpm/lock.yaml')
+PNPM_JS_YAML_SHIM='.pnpm/js-yaml@5.4.2/node_modules/js-yaml/bin/js-yaml.mjs'
+
+
+def pnpm_store_evidence(release):
+    # The store is independent of every release. Verify payload bytes
+    # directly, not just filenames or link counts. Retain the bounded
+    # generated residue as private documentary bytes, never executable code.
+    rev=release.name
+    require(SHA.fullmatch(rev),'Invalid pnpm release')
+    root=release/'cogentia/node_modules'
+    store=PNPM_STORE_FILES
+    require(store.is_dir() and store.resolve()==store,'Invalid pnpm store')
+    meta=root/'.modules.yaml'
+    require(meta.is_file() and not meta.is_symlink() and meta.stat().st_size<=65536,
+            'Invalid pnpm store metadata')
+    metadata=json.loads(meta.read_bytes())
+    require(metadata.get('storeDir')==str(store.parent) and
+            metadata.get('packageManager')=='pnpm@12.26.0' and
+            metadata.get('layoutVersion')==5 and metadata.get('virtualStoreDir')=='.pnpm' and
+            metadata.get('nodeLinker')=='isolated','Unknown pnpm store layout')
+    residue={};store_files=0;residue_bytes=0
+    def observe(p,rel,st):
+        nonlocal store_files,residue_bytes
+        raw=p.read_bytes()
+        h=hashlib.sha512(raw).hexdigest()
+        candidate=store/h[:2]/(h[2:]+('-exec' if st.st_mode&0o111 else ''))
+        if os.path.lexists(candidate):
+            require(candidate.is_file() and candidate.resolve()==candidate,
+                    'Invalid pnpm store entry')
+            witness=candidate.stat()
+            require((witness.st_dev,witness.st_ino)==(st.st_dev,st.st_ino) or
+                    candidate.read_bytes()==raw,'pnpm store content differs')
+            store_files+=1
+        else:
+            shim=(p.parent.name=='.bin' and raw.startswith(b'#!/bin/sh') and
+                  b'# cmd-shim-target=' in raw and len(raw)<=16384)
+            require(rel in PNPM_RESIDUAL_METADATA or rel==PNPM_JS_YAML_SHIM or shim,
+                    'Unknown pnpm residue: '+rel)
+            require(len(raw)<=256*1024 and len(residue)<128 and
+                    residue_bytes+len(raw)<=512*1024,'pnpm residue exceeds budget')
+            residue[rel]={'mode':stat.S_IMODE(st.st_mode),
+                          'sha256':digest(raw),'base64':base64.b64encode(raw).decode('ascii')}
+            residue_bytes+=len(raw)
+        return digest(raw)
+    observed=pnpm_duplicate_tree(root,observe_file=observe)
+    require(store_files>0,'No pnpm store payload verified')
+    return {'schema':'operium.historical-pnpm-store/v1','release':rev,
+            'store':str(store),**observed,'store_files':store_files,
+            'residue_bytes':residue_bytes,'residue':residue}
+
+
+def verify_pnpm_store_evidence(release):
+    root=RECEIPTS/'living-code-retired-evidence'
+    p=root/release.name/'pnpm-store.json'
+    require(root.is_dir() and root.resolve()==root and root.stat().st_uid==os.getuid()
+            and stat.S_IMODE(root.stat().st_mode)==0o700 and p.is_file()
+            and p.resolve()==p and p.stat().st_uid==os.getuid()
+            and stat.S_IMODE(p.stat().st_mode)==0o600 and p.stat().st_size<=1024*1024,
+            'Not a thin release: pnpm store proof missing')
+    raw=p.read_bytes()
+    expected=pnpm_store_evidence(release)
+    require(json.loads(raw)==expected,'pnpm store proof differs')
+    return {k:v for k,v in expected.items() if k!='residue'}| {
+            'residue_files':len(expected['residue']),'receipt':str(p),
+            'receipt_sha256':digest(raw)}
 
 
 def verify_pnpm_duplicate(base, release, protected):
@@ -628,6 +701,15 @@ def qualify(base, repos, rev, protected):
             if name=='inseme' and not link.is_symlink():
                 links.update({'inseme/'+rel:target for rel,target in
                               qualify_borrowed_inseme_source(repos,revision,link,derived).items()})
+            elif name=='operium' and not link.is_symlink():
+                # Historical source copy with a borrowed dependency tree.
+                # Git must account for every other byte in the source.
+                modules=link/'node_modules'
+                require(modules.is_symlink() and modules.is_dir()
+                        and not modules.resolve().is_relative_to(link.resolve()),
+                        'Not a thin release: operium')
+                verify_published_source(repos,name,revision,link,{'REVISION','node_modules'})
+                links['operium/node_modules']=os.readlink(modules)
             else:
                 require(link.is_symlink() and link.is_dir(), 'Not a thin release: '+name)
                 require((link/'REVISION').read_bytes() == (revision+'\n').encode(),
@@ -650,8 +732,12 @@ def qualify(base, repos, rev, protected):
         require(link.is_dir(), 'Not a thin release: cogentia/node_modules')
         links['cogentia/node_modules'] = os.readlink(link)
     else:
-        require(v2 and link.is_dir(),'Not a thin release: cogentia/node_modules')
-        derived['cogentia/pnpm']=verify_pnpm_duplicate(base,p,protected)
+        store_proof=RECEIPTS/'living-code-retired-evidence'/rev/'pnpm-store.json'
+        has_store_proof=os.path.lexists(store_proof)
+        require(link.is_dir() and (v2 or has_store_proof),
+                'Not a thin release: cogentia/node_modules')
+        derived['cogentia/pnpm']=(verify_pnpm_store_evidence(p) if has_store_proof
+                                else verify_pnpm_duplicate(base,p,protected))
     events=events_runtime_proof(p/'cogentia')
     if events and not events['owned_duplicate']:
         links[EVENTS_MODULES]=os.readlink(p/'cogentia'/EVENTS_MODULES)

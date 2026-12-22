@@ -513,3 +513,33 @@ with tempfile.TemporaryDirectory(prefix='gc-pnpm-duplicate-') as td:
     (tree/'external').symlink_to('/tmp')
     reject(lambda:m.pnpm_duplicate_tree(tree),'Unexpected pnpm external link')
 print('PNPM_EXACT_DUPLICATE_GC_TEST_PASS')
+
+with tempfile.TemporaryDirectory(prefix='gc-pnpm-store-') as td:
+    import hashlib
+    root=Path(td).resolve();m.RECEIPTS=root/'receipts';m.RECEIPTS.mkdir(mode=0o700)
+    m.PNPM_STORE_FILES=root/'store/files';m.PNPM_STORE_FILES.mkdir(parents=True)
+    evidence=m.RECEIPTS/'living-code-retired-evidence';evidence.mkdir(mode=0o700)
+    rev='a'*40;release=root/rev
+    tree=release/'cogentia/node_modules';tree.mkdir(parents=True)
+    content=b'export {};'
+    (tree/'package.js').write_bytes(content)
+    h=hashlib.sha512(content).hexdigest()
+    stored=m.PNPM_STORE_FILES/h[:2]/h[2:];stored.parent.mkdir();stored.write_bytes(content)
+    (tree/'.modules.yaml').write_text(json.dumps({'storeDir':str(m.PNPM_STORE_FILES.parent),
+        'packageManager':'pnpm@12.26.0','layoutVersion':5,'virtualStoreDir':'.pnpm','nodeLinker':'isolated'}))
+    (tree/'.pnpm-workspace-state-v1.json').write_text('{}')
+    (tree/'.bin').mkdir();(tree/'.bin/shim').write_text('#!/bin/sh\n# cmd-shim-target=../package.js\n')
+    proof=m.pnpm_store_evidence(release)
+    assert proof['store_files']==1 and len(proof['residue'])==3
+    (evidence/rev).mkdir(mode=0o700);p=evidence/rev/'pnpm-store.json'
+    p.write_bytes(m.canonical(proof));p.chmod(0o600)
+    assert m.verify_pnpm_store_evidence(release)['residue_files']==3
+    stored.write_bytes(b'changed')
+    reject(lambda:m.verify_pnpm_store_evidence(release),'pnpm store content differs')
+    stored.write_bytes(content)
+    (tree/'unique').write_text('keep')
+    reject(lambda:m.verify_pnpm_store_evidence(release),'Unknown pnpm residue')
+    (tree/'unique').unlink()
+    (tree/'.bin/shim').write_text('#!/bin/sh\n# cmd-shim-target=../other.js\n')
+    reject(lambda:m.verify_pnpm_store_evidence(release),'pnpm store proof differs')
+print('PNPM_STORE_EVIDENCE_GC_TEST_PASS')
