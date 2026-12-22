@@ -177,3 +177,37 @@ test('independent WIP does not block current execution inputs, but still prevent
  local.inseme.execution_dirty=true;
  assert.deepEqual(livingSourcePlan(local,desired,startup).blocked,['inseme']);
 });
+
+import {livingPreparationKind} from './ops/mainline-convergence.js';
+test('COP source changes use existing build; changed dependency locks remain blocked',()=>{
+ assert.equal(livingPreparationKind('inseme',['packages/cop-core/src/cop-event-artifacts.js','packages/cop-core/bin/artifact-store.js']),'cop_core_build');
+ assert.equal(livingPreparationKind('inseme',['packages/cop-core/src/index.ts','pnpm-lock.yaml']),'unsupported');
+ assert.equal(livingPreparationKind('inseme',['packages/cop-core/package.json']),'unsupported');
+ assert.equal(livingPreparationKind('inseme',['packages/cop-core/tsconfig.build.json']),'unsupported');
+ assert.equal(livingPreparationKind('operium',['packages/cop-core/src/index.ts']),'unsupported');
+ assert.equal(livingPreparationKind('inseme',['docs/cop-persistence-source-vs-projection.md']),'none');
+});
+test('rebuild qualified derived resource after synchronization and before restart',()=>{
+ const f=livingFixture();
+ f.adapter.preparationKind=name=>name==='inseme'?'cop_core_build':'none';
+ f.adapter.prepare=(name,source,kind)=>{
+  assert.equal(name,'inseme');assert.equal(source,b);assert.equal(kind,'cop_core_build');
+  assert.equal(f.adapter.observe().inseme.revision,b);
+  f.calls.push('prepare');
+  return {ok:true,source,kind};
+ };
+ const r=reconcileLivingMcp(f.adapter);
+ assert.equal(r.ok,true);
+ assert.deepEqual(f.calls,['sync:cogentia','sync:Inox','sync:inseme','sync:operium','prepare','preflight','restart']);
+ assert.equal(r.preparation[0].source,b);
+});
+test('failed or stale derived resource proof cannot cause restart',()=>{
+ for(const proof of [null,{ok:true,source:a,kind:'cop_core_build'}]){
+  const f=livingFixture();
+  f.adapter.preparationKind=name=>name==='inseme'?'cop_core_build':'none';
+  f.adapter.prepare=()=>proof;
+  const r=reconcileLivingMcp(f.adapter);
+  assert.equal(r.ok,false);assert.equal(r.state,'dependency_preparation_required');
+  assert.ok(!f.calls.includes('restart'));assert.ok(!f.calls.includes('preflight'));
+ }
+});

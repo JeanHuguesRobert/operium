@@ -3,9 +3,10 @@ import {execFile,execFileSync} from 'node:child_process';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {pathToFileURL} from 'node:url';
-import {existsSync,readFileSync,realpathSync,mkdirSync,symlinkSync,writeFileSync,renameSync,mkdtempSync,rmSync,readdirSync,copyFileSync,openSync,closeSync,fstatSync,statSync,constants} from 'node:fs';
+import {lstatSync,existsSync,readFileSync,realpathSync,mkdirSync,symlinkSync,writeFileSync,renameSync,mkdtempSync,rmSync,readdirSync,copyFileSync,openSync,closeSync,fstatSync,statSync,constants} from 'node:fs';
 import path from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
+import {parseAllDocuments} from 'yaml';
 const base='/srv/cogentia/releases/mcp-cogentia';
 const repos='/srv/cogentia/repos';
 const sha=/^[a-f0-9]{40}$/;
@@ -239,6 +240,57 @@ export function livingPreparationRequired(paths){
  return paths.some(p=>/(^|\/)(package\.json|[^/]*lock\.(json|yaml|yml)|deno\.lock|pnpm-workspace\.yaml|\.npmrc|\.pnpmfile\.cjs|tsconfig[^/]*\.json)$/.test(p)||
   /(^|\/)(deploy\/mcp-(events|inseme)-runtime|packages\/cop-core|scripts\/build[^/]*)(\/|$)/.test(p));
 }
+// A source-only COP Core build is a derived resource, not a release.
+// Changes to manifests, compiler configuration or any other build input
+// still require their own package-manager qualification.
+export function livingPreparationKind(name,paths){
+ const required=paths.filter(p=>livingPreparationRequired([p]));
+ if(!required.length)return 'none';
+ return name==='inseme'&&required.every(p=>
+  /^packages\/cop-core\/(?:src|bin|test)\//.test(p)&&
+  !/(^|\/)(package\.json|[^/]*lock\.(json|yaml|yml)|deno\.lock|pnpm-workspace\.yaml|\.npmrc|\.pnpmfile\.cjs|tsconfig[^/]*\.json)$/.test(p))
+  ?'cop_core_build':'unsupported';
+}
+function generatedFiles(root){
+ if(!existsSync(root))return [];
+ if(!lstatSync(root).isDirectory()||realpathSync(root)!==root)throw Error('unexpected_cop_build_directory');
+ const walk=dir=>readdirSync(dir,{withFileTypes:true}).flatMap(e=>{
+  const file=path.join(dir,e.name);
+  if(e.isDirectory())return walk(file);
+  if(!e.isFile())throw Error('unexpected_cop_build_entry');
+  return [file];
+ });
+ return walk(root).sort();
+}
+function prepareCopCore(expected,observe,desired){
+ const root=path.join(repos,'inseme/packages/cop-core'),dist=path.join(root,'dist');
+ const check=()=>{
+  const s=observe().inseme;
+  if(s?.revision!==expected||s.branch!=='main'||s.execution_dirty!==false||desired().inseme!==expected)
+   throw Error('cop_build_source_advanced');
+ };
+ check();
+ const lock=parseAllDocuments(readFileSync(path.join(repos,'inseme/pnpm-lock.yaml'),'utf8')).map(d=>{
+  if(d.errors.length)throw Error('cop_build_lock_invalid');return d.toJS();
+ }).find(d=>d?.importers?.['packages/cop-core']);
+ const compiler=lock?.importers?.['packages/cop-core']?.devDependencies?.typescript?.version;
+ const tsc=path.join(root,'node_modules/.bin/tsc');
+ if(typeof compiler!=='string'||run(tsc,['--version'],{cwd:root})!=='Version '+compiler)
+  throw Error('cop_build_compiler_not_qualified');
+ // Validate existing output tree before the compiler writes. No source
+ // deletion, installation or hidden alternate execution root.
+ generatedFiles(dist);
+ const output=run(tsc,['-p','tsconfig.build.json','--listEmittedFiles','--noEmitOnError'],{cwd:root,timeout:60000});
+ const emitted=[...new Set(output.split('\n').filter(l=>l.startsWith('TSFILE: ')).map(l=>l.slice(8)))].sort();
+ const actual=generatedFiles(dist);
+ if(!emitted.length||emitted.some(f=>!f.startsWith(dist+'/'))||
+    JSON.stringify(emitted)!==JSON.stringify(actual))throw Error('cop_build_output_not_qualified');
+ run(process.execPath,['--input-type=module','-e',
+  'const m=await import("./dist/index.js");if(!Object.keys(m).length)throw Error("empty COP Core");'],{cwd:root});
+ run(process.execPath,['--test','scripts/test-cop-event-artifacts.js'],{cwd:path.join(repos,'inseme'),timeout:60000});
+ check();
+ return {kind:'cop_core_build',source:expected,compiler,outputs:actual.length,ok:true};
+}
 function inspectLivingUnit(target=livingTargets.mcp){
  const raw=run('systemctl',['show',target.service,'-p','WorkingDirectory','-p','MainPID','-p','ActiveState']);
  return Object.fromEntries(raw.split('\n').map(l=>[l.slice(0,l.indexOf('=')),l.slice(l.indexOf('=')+1)]));
@@ -258,7 +310,9 @@ export function reconcileLivingMcp(a,key='mcp'){
  if(plan.blocked.length)return finish('source_sync_blocked',false,{blocked:plan.blocked});
  if(!plan.startupKnown)return finish('startup_observation_required',false);
  // Check dependency-affecting changes before advancing any checkout.
- const need=plan.changed.filter(name=>a.needsPreparation(name,h.source_at_startup[name].revision,desired[name]));
+ const preparation=(name,from,to)=>a.preparationKind?a.preparationKind(name,from,to):
+  a.needsPreparation(name,from,to)?'unsupported':'none';
+ const need=plan.changed.filter(name=>preparation(name,h.source_at_startup[name].revision,desired[name])==='unsupported');
  if(need.length)return finish('dependency_preparation_required',false,{blocked:need});
  for(const name of plan.sync){
   const result=a.sync(name,desired[name]);
@@ -268,8 +322,17 @@ export function reconcileLivingMcp(a,key='mcp'){
  plan=livingMcpDecision({local,desired,startup:h?.source_at_startup,healthy:target.healthy(h)});
  if(plan.state==='current')return finish('current',true);
  if(plan.state!=='restart_required')return finish(plan.state,false,{blocked:plan.blocked});
- const pending=plan.changed.filter(name=>a.needsPreparation(name,h.source_at_startup[name].revision,desired[name]));
- if(pending.length)return finish('dependency_preparation_required',false,{blocked:pending});
+ const pending=plan.changed.map(name=>({name,kind:preparation(name,h.source_at_startup[name].revision,desired[name])}));
+ const unsupported=pending.filter(p=>p.kind==='unsupported').map(p=>p.name);
+ if(unsupported.length)return finish('dependency_preparation_required',false,{blocked:unsupported});
+ const prepared=[];
+ for(const p of pending.filter(p=>p.kind!=='none')){
+  try{
+   const proof=a.prepare(p.name,desired[p.name],p.kind);
+   if(proof?.ok!==true||proof.source!==desired[p.name]||proof.kind!==p.kind)throw Error('dependency_preparation_not_verified');
+   prepared.push(proof);
+  }catch(e){return finish('dependency_preparation_required',false,{blocked:[p.name],error:String(e.message).split('\n')[0].slice(0,200)});}
+ }
  a.preflight();
  // Recheck after the preflight; concurrent changes must not be reported
  // as loaded, and the owner-controlled restart remains the only effect route.
@@ -282,21 +345,25 @@ export function reconcileLivingMcp(a,key='mcp'){
  const observed=a.inspect();
  plan=livingMcpDecision({local,desired,startup:h?.source_at_startup,healthy:target.healthy(h)});
  const ok=receipt.ok===true&&receipt.new_pid===observed.MainPID&&observed.MainPID!==before.MainPID&&livingUnitValid(observed,target)&&plan.state==='current';
- return finish(ok?'verified':receipt.ok===true?'observation_failed':receipt.state||'observation_failed',ok,{receipt:receipt.request_id??null,error:receipt.error??null});
+ return finish(ok?'verified':receipt.ok===true?'observation_failed':receipt.state||'observation_failed',ok,{receipt:receipt.request_id??null,error:receipt.error??null,...(prepared.length?{preparation:prepared}:{})});
 }
 async function livingAdapters(target=livingTargets.mcp){
  const {observeMcpSources}=await import(pathToFileURL(path.join(canonicalMcp,'scripts/lib/mcp-source-observation.js')).href);
  const {syncExistingRepo}=await import(pathToFileURL(path.join(canonicalMcp,'scripts/ops/git-sync-clean-repos.js')).href);
  return {observe:()=>observeMcpSources(canonicalMcp),desired:livingDesired,inspect:()=>inspectLivingUnit(target),health:()=>livingHealth(target),
   sync:(name,expected)=>syncExistingRepo(path.join(repos,name),{apply:true,beforeMerge:({initial,remote})=>
-   remote===expected&&!livingPreparationRequired(run('git',['-C',path.join(repos,name),'diff','--name-only','-z','--no-renames',initial,remote]).split('\0').filter(Boolean))}),
-  needsPreparation:(name,from,to)=>{
-   if(from===to)return false;
+   remote===expected&&livingPreparationKind(name,run('git',['-C',path.join(repos,name),'diff','--name-only','-z','--no-renames',initial,remote]).split('\0').filter(Boolean))!=='unsupported'}),
+  preparationKind:(name,from,to)=>{
+   if(from===to)return 'none';
    // Remote observation may precede the local fetch. Fetch only Git objects,
    // never an archive; the checked branch still supplies the desired tip.
    try{run('git',['-C',path.join(repos,name),'cat-file','-e',to+'^{commit}']);}
    catch{fetchPublished(name,livingBranches[name],to);}
-   return livingPreparationRequired(run('git',['-C',path.join(repos,name),'diff','--name-only','-z','--no-renames',from,to]).split('\0').filter(Boolean));
+   return livingPreparationKind(name,run('git',['-C',path.join(repos,name),'diff','--name-only','-z','--no-renames',from,to]).split('\0').filter(Boolean));
+  },
+  prepare:(name,expected,kind)=>{
+   if(name!=='inseme'||kind!=='cop_core_build')throw Error('unsupported_dependency_preparation');
+   return prepareCopCore(expected,()=>observeMcpSources(canonicalMcp),livingDesired);
   },
   preflight:()=>{
    if(target.repo==='operium'){

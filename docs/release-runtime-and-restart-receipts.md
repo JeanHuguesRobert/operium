@@ -119,7 +119,16 @@ are reconciliation obligations, not reasons to reset the checkout or
 deploy an older revision. The source-only readiness probe is
 `node scripts/ops/mainline-convergence.js --check-living-code`; it
 does not synchronize, restart, prepare a release or install anything.
-Automatic dependency preparation, selective documentary updates and
+Source-only changes inside COP Core src/bin/test now use its existing
+canonical TypeScript build after Git synchronization and before restart:
+the installed compiler must match the published lock, every generated
+file must be accounted for by the compiler's emission list, the compiled
+entrypoint must import, the artifact persistence test must pass, and
+the source must remain at the observed published tip. Unknown output
+files are reported, not deleted. The existing job receipt records
+preparation; no separate release or preparation registry is required.
+Manifest, lock and compiler-configuration changes are still deferred.
+General dependency installation, selective documentary updates and
 recovery after missing startup observation are not yet qualified. The
 existing independently authorized owner restart remains available for
 recovery after source and dependency qualification.
