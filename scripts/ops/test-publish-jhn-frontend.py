@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import tarfile
 import tempfile
+import subprocess
 import unittest
 from unittest.mock import patch
 import zipfile
@@ -87,11 +88,51 @@ class Convergence(unittest.TestCase):
             self.assertEqual(m.converge()['detail']['state'],'awaiting_build')
             self.assertEqual(m.converge()['detail']['state'],'awaiting_build')
             self.assertEqual(run.call_count,1)
-        self.assertEqual(m.read_json(self.state/'build-request.json'),{'source_sha':B,'submitted':True})
+        intent=m.read_json(self.state/'build-request.json')
+        self.assertEqual((intent['source_sha'],intent['submitted'],intent['observed_run_ids'],intent['replacement']),(B,True,[],False))
     def test_current_does_not_dispatch_or_prepare(self):
         receipt={'schema':m.SCHEMA,'source_sha':A,'live':str(self.live)};m.write_json(self.state/'active.json',receipt)
         with patch.object(m,'equivalent',return_value=True),patch.object(m,'verified_public',side_effect=self.public),patch.object(m,'api') as api:
             r=m.converge()
         api.assert_not_called();self.assertEqual(r['detail']['state'],'current');self.assertTrue(r['detail']['source_compatible']);self.assertEqual(r['detail']['active'],A)
+
+    def test_terminal_failure_or_expiration_rebuilds_once_then_stops(self):
+        for state in ('build_failed','artifact_unavailable'):
+            with self.subTest(state=state):
+                file=self.state/'build-request.json';file.unlink(missing_ok=True)
+                r=lambda id: dict(id=id,head_sha=B,head_branch='main',event='workflow_dispatch',status='completed')
+                with patch.object(m,'run',return_value=b'') as run:
+                    first=m.recover_build(state,[r(1)],B,A,now=lambda:1000)
+                    self.assertTrue(first['detail']['replacement_build'])
+                    waiting=m.recover_build(state,[r(1)],B,A,now=lambda:1001)
+                    self.assertEqual(waiting['detail']['state'],'awaiting_build')
+                    failed=m.recover_build(state,[r(1),r(2)],B,A,now=lambda:1002)
+                    self.assertEqual(failed['detail']['state'],state)
+                    self.assertTrue(failed['detail']['recovery_exhausted'])
+                    self.assertEqual(run.call_count,1)
+                    self.assertIn('artifact_only=true',run.call_args.args[0])
+    def test_unknown_dispatch_is_not_replayed_even_after_deadline(self):
+        with patch.object(m,'run',side_effect=subprocess.TimeoutExpired('gh',30)) as run:
+            self.assertEqual(m.recover_build('build_required',[],B,A,now=lambda:1000)['detail']['state'],'build_dispatch_unconfirmed')
+            self.assertEqual(m.recover_build('build_required',[],B,A,now=lambda:5000)['detail']['state'],'build_dispatch_unconfirmed')
+            self.assertEqual(run.call_count,1)
+    def test_ack_without_run_becomes_unconfirmed(self):
+        with patch.object(m,'run',return_value=b'') as run:
+            self.assertEqual(m.recover_build('build_required',[],B,A,now=lambda:1000)['detail']['state'],'awaiting_build')
+            self.assertEqual(m.recover_build('build_required',[],B,A,now=lambda:1600)['detail']['state'],'build_dispatch_unconfirmed')
+            self.assertEqual(run.call_count,1)
+    def test_existing_terminal_runs_bound_automatic_recovery(self):
+        runs=[dict(id=id,head_sha=B,head_branch='main',event='workflow_dispatch') for id in (1,2)]
+        with patch.object(m,'run') as run:
+            self.assertTrue(m.recover_build('build_failed',runs,B,A)['detail']['recovery_exhausted'])
+            run.assert_not_called()
+    def test_new_source_has_own_recovery_and_stale_source_does_not_dispatch(self):
+        m.write_json(self.state/'build-request.json',{'source_sha':A,'submitted':False,'replacement':True})
+        with patch.object(m,'run',return_value=b'') as run:
+            with patch.object(m,'remote_head',return_value=A):
+                self.assertEqual(m.recover_build('build_required',[],B,A)['detail']['state'],'source_advanced')
+            run.assert_not_called()
+            self.assertEqual(m.recover_build('build_required',[],B,A)['detail']['state'],'awaiting_build')
+            self.assertEqual(run.call_count,1)
 
 if __name__=='__main__':unittest.main()

@@ -18,6 +18,7 @@ import stat
 import subprocess
 import tarfile
 import tempfile
+import time
 import urllib.error
 import urllib.request
 import zipfile
@@ -173,8 +174,12 @@ def api(path, **filters):
     return json.loads(run(args))
 
 
+def exact_build_runs(runs, desired):
+    return [r for r in runs if r.get('head_sha') == desired and r.get('head_branch') == 'main' and r.get('event') == 'workflow_dispatch']
+
+
 def build_choice(runs, artifacts, desired):
-    exact = [r for r in runs if r.get('head_sha') == desired and r.get('head_branch') == 'main' and r.get('event') == 'workflow_dispatch']
+    exact = exact_build_runs(runs, desired)
     for r in exact:
         if r.get('status') == 'completed' and r.get('conclusion') == 'success':
             for a in artifacts(r['id']):
@@ -185,6 +190,51 @@ def build_choice(runs, artifacts, desired):
     if exact:
         return ('artifact_unavailable' if any(r.get('conclusion') == 'success' for r in exact) else 'build_failed'), None
     return 'build_required', None
+
+
+def recover_build(state, runs, desired, source, now=time.time):
+    """One replacement build for an exact revision, not a workflow replay.
+
+    An acknowledged dispatch is not a run receipt. Reconcile against new
+    visible run identities; an ambiguous dispatch must never cause another
+    blind dispatch. A repeated terminal failure belongs to forward repair.
+    """
+    exact = exact_build_runs(runs, desired)
+    ids = sorted({r['id'] for r in exact if type(r.get('id')) is int})
+    if len(ids) != len(exact):
+        return result('build_dispatch_unconfirmed', desired, source, ok=False)
+    path = STATE/'build-request.json'
+    intent = read_json(path)
+    if intent and intent.get('source_sha') == desired:
+        baseline = intent.get('observed_run_ids')
+        # Legacy intents have no baseline. A visible exact run satisfies the
+        # build need, but absence of one does not prove a dispatch failed.
+        observed = bool(ids) if baseline is None else bool(set(ids)-set(baseline))
+        if not observed:
+            age = now()-intent['requested_at'] if isinstance(intent.get('requested_at'), (int, float)) else None
+            waiting = intent.get('submitted') is True and age is not None and 0 <= age < 600
+            return result('awaiting_build' if waiting else 'build_dispatch_unconfirmed', desired, source, ok=waiting)
+        if intent.get('replacement') is True:
+            return result(state, desired, source, ok=False, build_runs=len(ids), recovery_exhausted=True)
+    if state not in ('build_required', 'build_failed', 'artifact_unavailable'):
+        return result(state, desired, source, ok=state == 'awaiting_build')
+    # Count externally commissioned builds too; never form an infinite retry
+    # loop for a broken revision. A new main revision restarts qualification.
+    if len(ids) >= 2:
+        return result(state, desired, source, ok=False, build_runs=len(ids), recovery_exhausted=True)
+    if remote_head() != desired:
+        return result('source_advanced', desired, source)
+    request = {'source_sha': desired, 'submitted': False, 'requested_at': now(),
+               'observed_run_ids': ids, 'replacement': bool(ids), 'reason': state}
+    write_json(path, request)
+    try:
+        # Always commission a fresh artifact-only build, never rerun a
+        # historical workflow with potentially obsolete deployment inputs.
+        run(['gh', 'workflow', 'run', WORKFLOW, '--repo', 'JeanHuguesRobert/inseme', '--ref', 'main', '-f', 'artifact_only=true'])
+    except (subprocess.SubprocessError, OSError):
+        return result('build_dispatch_unconfirmed', desired, source, ok=False)
+    write_json(path, {**request, 'submitted': True})
+    return result('awaiting_build', desired, source, replacement_build=bool(ids), reason=state)
 
 
 def extract_artifact(archive, stage):
@@ -312,16 +362,8 @@ def converge():
             owned_directory(stage); shutil.rmtree(stage)
         runs = api('/actions/workflows/'+WORKFLOW+'/runs', head_sha=desired, per_page=20)['workflow_runs']
         state, selected = build_choice(runs, lambda rid: api('/actions/runs/'+str(rid)+'/artifacts')['artifacts'], desired)
-        if state == 'build_required':
-            intent = read_json(STATE/'build-request.json')
-            if intent and intent.get('source_sha') == desired:
-                return result('awaiting_build' if intent.get('submitted') else 'build_dispatch_unconfirmed', desired, source, ok=bool(intent.get('submitted')))
-            if remote_head() != desired:
-                return result('source_advanced', desired, source)
-            write_json(STATE/'build-request.json', {'source_sha': desired, 'submitted': False})
-            run(['gh', 'workflow', 'run', WORKFLOW, '--repo', 'JeanHuguesRobert/inseme', '--ref', 'main', '-f', 'artifact_only=true'])
-            write_json(STATE/'build-request.json', {'source_sha': desired, 'submitted': True})
-            return result('awaiting_build', desired, source)
+        if state in ('build_required', 'build_failed', 'artifact_unavailable'):
+            return recover_build(state, runs, desired, source)
         if state != 'artifact_ready':
             return result(state, desired, source, ok=state == 'awaiting_build')
         ci = api('/actions/runs', head_sha=desired, per_page=30)['workflow_runs']
