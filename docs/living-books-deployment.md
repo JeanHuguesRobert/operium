@@ -548,3 +548,40 @@ Reality test: 15 books, local cold reconciliation 25.52 s (94888 KiB measured
 peak RSS), subsequent current-result verification 1.67 s (52844 KiB peak RSS).
 These are per-process maximum RSS observations, not aggregate cgroup peaks.
 Tests: `python3 -B scripts/test-reconcile-living-books-build.py`.
+
+### Local publication and remote compute cutover — 22 December 2026
+
+Barons-Mariani `f868ac68` adds `--latest-local` to the common preparation
+consumer. It holds the producer's existing shared custody lock during
+verification and assembly, selects the exact published revision from the
+fixed ONA result store, verifies the full result inventory and common build
+contract, and uses the existing explicit `--book ... --publish` owner route.
+Arbitrary `--local-artifact` remains preparation-only. No authority is
+inferred from file custody. The publication executable and Factory binding
+must match published main (`b4ce36ae`); unrelated editorial WIP is not input.
+
+Live qualification from local build f868ac68: PrivAI, 53 HTTPS files,
+release tree 23fff4726231b6455771429f87e0e1aa59ec93c0f364e87b0ade6e1d17096c7b,
+receipt d92756bb4bbd8de49ac02f13bc0e5a20327d9c2268c30005179ed425ab17482c;
+Capable, 48 HTTPS files, release payload
+7d39a908f82b7884d3fb2774bb8cb9c4c09ac0a8dd0790b36b87afb513bc0545,
+receipt b1a5be350a2f865b1e44fe75a3f2cbcb68580610b95a3d889afac020f692518e.
+Both durable receipts verified; candidate staging cleaned by the existing
+client. Frozen editions preserved; Capable's non-frozen formats converged.
+
+Operium d3eac20 adds an ordinary nonresident publication consumer to the
+existing ONA calendar, with explicit book selection, resource deferral and
+exact-revision local result prerequisite. Only Capable's pre-existing
+automatic publication was transferred; PrivAI remains explicitly selected
+on demand. First scheduled Capable reconciliation succeeded at 09:04:41 UTC.
+No new service or owner delegation.
+
+Barons-Mariani 3425d912 removes the push trigger from resource manufacture
+(manual dispatch remains available) and the legacy CI SSH publication job.
+GitHub preview generation and independent validation remain separate.
+After cutover, the local build verified all 15 books at 3425d912 in 21.538 s;
+Capable's current inventory was verified without a new activation or a
+matching remote resource run. The old protected SSH trigger and GitHub
+credentials/configuration were not removed; their owner-controlled retirement
+is distinct from switching off the consumer. No claim of full generic COP
+compute admission or complete removal of GitHub-hosted previews.
