@@ -455,7 +455,48 @@ def qualify_ona(base,repos,rev,protected):
             **({'owned_duplicate':owned_duplicate} if owned_duplicate else {})}
 
 
-def qualify_borrowed_inseme_source(repos, revision, source):
+COP_BUILD_OUTPUT='packages/cop-core/dist'
+
+
+def cop_build_tree(root):
+    require(root.is_dir() and not root.is_symlink() and root.resolve()==root,
+            'Invalid COP build output')
+    entries=list(root.rglob('*'))
+    require(all(stat.S_ISREG(p.lstat().st_mode) or stat.S_ISDIR(p.lstat().st_mode)
+                for p in entries),'Unexpected COP build output entry')
+    count=sum(p.is_file() for p in entries)
+    require(count>0,'Empty COP build output')
+    return {'files':count,'tree_sha256':dependency_tree_digest(root)}
+
+
+def historical_cop_build_identity(source, revision):
+    require(SHA.fullmatch(source.parent.name) and SHA.fullmatch(revision)
+            and source.name=='inseme','Invalid historical COP build identity')
+    lockraw=(source/'.runtime-deps/package-lock.json').read_bytes()
+    compiler=json.loads(lockraw)['packages']['node_modules/typescript']['version']
+    require(json.loads((source/'.runtime-deps/node_modules/typescript/package.json').read_bytes())['version']==compiler,
+            'Historical compiler differs from lock')
+    return {'schema':'operium.historical-cop-build/v1','release':source.parent.name,
+            'inseme_revision':revision,'runtime_lock_sha256':digest(lockraw),
+            'compiler':compiler,**cop_build_tree(source/COP_BUILD_OUTPUT)}
+
+
+def verify_reproduced_cop_build(source, revision):
+    identity=historical_cop_build_identity(source,revision)
+    root=RECEIPTS/'living-code-retired-evidence'
+    p=root/source.parent.name/'cop-core-build.json'
+    require(root.is_dir() and root.resolve()==root and root.stat().st_uid==os.getuid()
+            and stat.S_IMODE(root.stat().st_mode)==0o700 and p.is_file()
+            and p.resolve()==p and p.stat().st_uid==os.getuid()
+            and stat.S_IMODE(p.stat().st_mode)==0o600 and p.stat().st_size<=65536,
+            'COP build reproduction not preserved')
+    raw=p.read_bytes()
+    require(json.loads(raw)=={**identity,'rebuild_tree_sha256':identity['tree_sha256']},
+            'COP build reproduction differs')
+    return {**identity,'receipt':str(p),'receipt_sha256':digest(raw)}
+
+
+def qualify_borrowed_inseme_source(repos, revision, source, derived=None):
     # This historical generator copied published source, but borrowed
     # every dependency. Only its exact generated links are admissible.
     runtime=source/'.runtime-deps'
@@ -478,7 +519,14 @@ def qualify_borrowed_inseme_source(repos, revision, source):
         link=source/rel
         require(link.is_symlink() and os.readlink(link)==target and link.exists(),
                 'Inseme generated link differs: '+rel)
-    verify_published_source(repos,'inseme',revision,source,{'REVISION',*links})
+    extras={'REVISION',*links}
+    verified_tree=None
+    if os.path.lexists(source/COP_BUILD_OUTPUT):
+        require(derived is not None,'COP build proof required')
+        derived['inseme/cop-core']=verify_reproduced_cop_build(source,revision)
+        extras.add(COP_BUILD_OUTPUT)
+        verified_tree=COP_BUILD_OUTPUT
+    verify_published_source(repos,'inseme',revision,source,extras,verified_tree)
     return links
 
 
@@ -499,6 +547,7 @@ def qualify(base, repos, rev, protected):
     require(isinstance(manifest,dict) and manifest.get('desired') == rev, 'Invalid manifest identity')
     v2 = manifest.get('schema') == 'operium.mcp-release/v2'
     links = {}
+    derived = {}
     if v2:
         revisions = manifest.get('revisions')
         require(isinstance(revisions, dict) and set(revisions) == {'Inox','inseme','operium'}
@@ -514,7 +563,7 @@ def qualify(base, repos, rev, protected):
             link = p/name
             if name=='inseme' and not link.is_symlink():
                 links.update({'inseme/'+rel:target for rel,target in
-                              qualify_borrowed_inseme_source(repos,revision,link).items()})
+                              qualify_borrowed_inseme_source(repos,revision,link,derived).items()})
             else:
                 require(link.is_symlink() and link.is_dir(), 'Not a thin release: '+name)
                 require((link/'REVISION').read_bytes() == (revision+'\n').encode(),
@@ -556,7 +605,8 @@ def qualify(base, repos, rev, protected):
     st = p.stat()
     return {'revision':rev, 'device':st.st_dev, 'inode':st.st_ino,
             'mtime_ns':st.st_mtime_ns, 'manifest_sha256':digest(raw),
-            'manifest':manifest, 'links':links,**({'events_runtime':events} if events else {})}
+            'manifest':manifest, 'links':links,**({'events_runtime':events} if events else {}),
+            **({'derived_builds':derived} if derived else {})}
 
 
 def health():

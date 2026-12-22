@@ -453,3 +453,27 @@ with tempfile.TemporaryDirectory(prefix='gc-historical-evidence-') as td:
     (p/'Inox/experiments/javascript-inox/main.js').unlink()
     reject(lambda:m.qualify(base,repos,rev,set()),'Source differs')
 print('HISTORICAL_INOX_PROJECTION_AND_EVIDENCE_GC_TEST_PASS')
+
+with tempfile.TemporaryDirectory(prefix='gc-reproduced-cop-build-') as td:
+    root=Path(td).resolve();m.RECEIPTS=root/'receipts';m.RECEIPTS.mkdir(mode=0o700)
+    evidence=m.RECEIPTS/'living-code-retired-evidence';evidence.mkdir(mode=0o700)
+    rev='a'*40
+    source=root/rev/'inseme';source.mkdir(parents=True)
+    dist=source/m.COP_BUILD_OUTPUT;dist.mkdir(parents=True)
+    (dist/'index.js').write_text('export {};')
+    runtime=source/'.runtime-deps'
+    (runtime/'node_modules/typescript').mkdir(parents=True)
+    (runtime/'package-lock.json').write_text('{"packages":{"node_modules/typescript":{"version":"5.9.3"}}}')
+    (runtime/'node_modules/typescript/package.json').write_text('{"version":"5.9.3"}')
+    ident=m.historical_cop_build_identity(source,rev)
+    reject(lambda:m.verify_reproduced_cop_build(source,rev),'reproduction not preserved')
+    (evidence/rev).mkdir(mode=0o700)
+    p=evidence/rev/'cop-core-build.json'
+    p.write_bytes(m.canonical({**ident,'rebuild_tree_sha256':ident['tree_sha256']}));p.chmod(0o600)
+    assert m.verify_reproduced_cop_build(source,rev)['files']==1
+    (dist/'index.js').write_text('changed')
+    reject(lambda:m.verify_reproduced_cop_build(source,rev),'reproduction differs')
+    (dist/'index.js').write_text('export {};')
+    (dist/'unexpected').symlink_to('/tmp')
+    reject(lambda:m.verify_reproduced_cop_build(source,rev),'Unexpected COP build output entry')
+print('REPRODUCED_COP_BUILD_GC_TEST_PASS')
