@@ -16,6 +16,9 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from convergence_recovery import repair_decision, local_repair_key, local_failure_count, local_failure_result
+
 REPOS = Path("/srv/cogentia/repos")
 ROOT = Path("/var/lib/cogentia/state/living-books-compute")
 SHA = re.compile(r"[a-f0-9]{40}")
@@ -190,7 +193,13 @@ def reconcile(root=ROOT, repos_root=REPOS):
         builds.mkdir(exist_ok=True)
         directory(builds)
         dest = builds / desired
+        failure = root / 'build-failure.json'
+        key = local_repair_key(desired, pin, adapter=__file__)
         def finish(r, state):
+            # Completion of a verified resource ends its repair episode.
+            if failure.exists():
+                failure.unlink()
+                sync_dir(root)
             # The latest locator is derived, not a second work lifecycle.
             latest = root / "latest.json"
             try:
@@ -219,6 +228,11 @@ def reconcile(root=ROOT, repos_root=REPOS):
             return finish(current, "current")
         if not resource_gate(root):
             return observation("deferred_resources", desired=desired)
+        failures = local_failure_count(failure, key)
+        if repair_decision(state='build_failed' if failures else 'build_required', attempts=failures) == 'forward_repair':
+            return {'ok': False, 'error': 'build_failed', 'detail': {'ok': False,
+                'state': 'build_failed', 'desired': desired, 'factory_revision': pin,
+                'recovery_exhausted': True, 'build_runs': failures}}
         # A corrupt derived output cannot masquerade as completion.
         if dest.exists():
             directory(dest)
@@ -239,14 +253,22 @@ def reconcile(root=ROOT, repos_root=REPOS):
             (stage / "factory/node_modules").symlink_to(factory / "node_modules", target_is_directory=True)
             out = stage / "output"
             out.mkdir()
-            result = json.loads(run([sys.executable, "-B", str(stage / "corpus/scripts/ops/living-books-resource-ci.py"),
-                "build", "--repo", str(stage / "corpus"), "--factory", str(stage / "factory"),
-                "--cache", str(cache), "--artifact", str(out / "artifact"), "--tracts", str(out / "tracts")],
-                timeout=None))
-            if (result.get("outcome") != "BUILD_VERIFIED" or result.get("corpus_revision") != desired
-                    or result.get("factory_revision") != pin or result.get("publication") != "not_attempted"
-                    or file_digest(out / "artifact/build-receipt.json") != result.get("receipt_sha256")):
-                raise ValueError("invalid_build_result")
+            try:
+                result = json.loads(run([sys.executable, "-B", str(stage / "corpus/scripts/ops/living-books-resource-ci.py"),
+                    "build", "--repo", str(stage / "corpus"), "--factory", str(stage / "factory"),
+                    "--cache", str(cache), "--artifact", str(out / "artifact"), "--tracts", str(out / "tracts")],
+                    timeout=None))
+                if (result.get("outcome") != "BUILD_VERIFIED" or result.get("corpus_revision") != desired
+                        or result.get("factory_revision") != pin or result.get("publication") != "not_attempted"
+                        or file_digest(out / "artifact/build-receipt.json") != result.get("receipt_sha256")):
+                    raise ValueError("invalid_build_result")
+            except subprocess.CalledProcessError as error:
+                if error.returncode < 0:
+                    raise  # Interruption is not a terminal renderer defect.
+                return local_failure_result(failure, key, desired, write_json=write_json, sync_dir=sync_dir,
+                                            reason='renderer_failed', exit_code=error.returncode)
+            except (ValueError, TypeError, KeyError, AttributeError):
+                return local_failure_result(failure, key, desired, write_json=write_json, sync_dir=sync_dir)
             r = {**result, "schema": "operium.local-compute-result/v1", "provider": "fracta2-local",
                  "desired": desired, "active": desired, "tree_sha256": inventory_digest(out, sync=True),
                  "elapsed_ms": round((time.monotonic()-started)*1000), "grants_authority": False}

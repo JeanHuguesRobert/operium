@@ -65,4 +65,24 @@ class Test(unittest.TestCase):
    self.assertNotEqual(json.loads(p.read_text())["files"]["previews/en-preparation/capable.html"]["sha256"],"0"*64)
    self.assertEqual(m.m.remote_main(repo),active)
 
+ def test_renderer_failure_is_bounded_and_new_source_repairs_forward(self):
+  with tempfile.TemporaryDirectory() as td:
+   root=Path(td); remote=root/'remote.git'; repo=root/'repo'; state=root/'state';state.mkdir();(state/'build.lock').touch()
+   def git(*args):
+    return subprocess.check_output(['git','-C',str(repo),*args],stderr=subprocess.DEVNULL,text=True).strip()
+   subprocess.run(['git','init','--bare','--initial-branch=main',str(remote)],check=True,capture_output=True)
+   subprocess.run(['git','clone',str(remote),str(repo)],check=True,capture_output=True)
+   git('config','user.name','Projection fixture');git('config','user.email','fixture@example.invalid')
+   builder=repo/'scripts/ops/build-living-books-previews.py';builder.parent.mkdir(parents=True)
+   builder.write_text('raise SystemExit(7)')
+   index=repo/'projects/capable/site/editorial-indexes.json';index.parent.mkdir(parents=True);index.write_text('{"indexes":[]}')
+   (repo/'source.md').write_text('fixture')
+   git('add','.');git('commit','-m','broken builder');git('push','-u','origin','main');original=git('rev-parse','HEAD')
+   for count in (1,2,2):
+    r=m.reconcile(state,repo,repo);self.assertFalse(r['ok']);self.assertEqual(r['detail']['build_runs'],count)
+    self.assertEqual(r['detail']['recovery_exhausted'],count==2);self.assertEqual(m.m.remote_main(repo),original)
+    self.assertFalse((state/'preview-stage').exists());self.assertFalse(m.local_branch(repo))
+   builder.write_text(BUILDER);git('add','--',str(builder));git('commit','-m','fix forward');git('push','origin','main')
+   r=m.reconcile(state,repo,repo);self.assertEqual(r['detail']['state'],'verified');self.assertFalse((state/'preview-failure.json').exists())
+
 if __name__=="__main__":unittest.main()

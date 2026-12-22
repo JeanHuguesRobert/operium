@@ -20,6 +20,7 @@ import sys
 spec = importlib.util.spec_from_file_location("compute", Path(__file__).with_name("reconcile-living-books-build.py"))
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
+from convergence_recovery import repair_decision, local_repair_key, local_failure_count, local_failure_result
 
 BRANCH = "spf/preview-reconcile"
 PREFIX = "previews/en-preparation/"
@@ -106,7 +107,15 @@ def cleanup(repo, stage, receipt=None):
         shutil.rmtree(stage)
 
 
+def clear_failure(root):
+    p = root / 'preview-failure.json'
+    if p.exists():
+        p.unlink()
+        m.sync_dir(root)
+
+
 def record(root, revision, receipt, state):
+    clear_failure(root)
     r = {**receipt, "active": revision, "desired": revision, "provider": "fracta2-local",
          "publication": "committed_projection_verified"}
     tmp = root / "preview-latest.tmp"
@@ -155,6 +164,7 @@ def reconcile(root=m.ROOT, repo=m.REPOS / "barons-Mariani", factory=m.REPOS / "c
                     # The stored publication field describes custody, not the build.
                     old = {**old, "publication": "not_attempted"}
                     verify_committed(repo, revision, old)
+                    clear_failure(root)
                     return m.observation("current", active=revision, desired=revision,
                         files=len(old["files"]), provider="fracta2-local", publication="committed_projection_verified")
             except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
@@ -162,15 +172,32 @@ def reconcile(root=m.ROOT, repo=m.REPOS / "barons-Mariani", factory=m.REPOS / "c
                 pass
         if not m.resource_gate(root):
             return m.observation("deferred_resources", desired=revision)
+        # Only the pre-publication renderer is eligible for bounded retry.
+        # Git mutation and recovery still use the existing exact receipt and
+        # remote observation, never this counter as a replay authorization.
+        failure = root / 'preview-failure.json'
+        key = local_repair_key(revision, m.git(factory, 'rev-parse', 'HEAD'), adapter=__file__)
+        failures = local_failure_count(failure, key)
+        if repair_decision(state='build_failed' if failures else 'build_required', attempts=failures) == 'forward_repair':
+            return {'ok': False, 'error': 'build_failed', 'detail': {'ok': False,
+                'state': 'build_failed', 'desired': revision, 'build_runs': failures, 'recovery_exhausted': True}}
         stage.mkdir(mode=0o700)
         work = stage / "corpus"
         receipt = None
         try:
             m.git(repo, "worktree", "add", "--quiet", "--detach", str(work), revision)
             env = {**m.ENV, "LIVING_BOOK_FACTORY_REPO": str(factory)}
-            receipt = json.loads(subprocess.check_output([sys.executable, "-B",
-                str(work / "scripts/ops/build-living-books-previews.py")], cwd=work, env=env, text=True))
-            changed = verify_candidate(work, revision, receipt)
+            try:
+                receipt = json.loads(subprocess.check_output([sys.executable, "-B",
+                    str(work / "scripts/ops/build-living-books-previews.py")], cwd=work, env=env, text=True))
+                changed = verify_candidate(work, revision, receipt)
+            except subprocess.CalledProcessError as error:
+                if error.returncode < 0:
+                    raise
+                return local_failure_result(failure, key, revision, write_json=m.write_json, sync_dir=m.sync_dir,
+                                            reason='renderer_failed', exit_code=error.returncode)
+            except (ValueError, TypeError, KeyError, AttributeError):
+                return local_failure_result(failure, key, revision, write_json=m.write_json, sync_dir=m.sync_dir)
             m.write_json(stage / "proof.json", receipt)
             if m.remote_main(repo) != revision:
                 return m.observation("deferred_source_advanced", desired=revision)

@@ -15,6 +15,7 @@ from pathlib import Path, PurePosixPath
 import re
 import shutil
 import stat
+import sys
 import subprocess
 import tarfile
 import tempfile
@@ -22,6 +23,9 @@ import time
 import urllib.error
 import urllib.request
 import zipfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from convergence_recovery import repair_decision
 
 REPO = Path('/srv/cogentia/repos/inseme')
 COGENTIA = REPO.parent / 'cogentia'
@@ -205,23 +209,26 @@ def recover_build(state, runs, desired, source, now=time.time):
         return result('build_dispatch_unconfirmed', desired, source, ok=False)
     path = STATE/'build-request.json'
     intent = read_json(path)
+    unresolved = acknowledged = replacement_observed = False
+    age = None
     if intent and intent.get('source_sha') == desired:
         baseline = intent.get('observed_run_ids')
-        # Legacy intents have no baseline. A visible exact run satisfies the
-        # build need, but absence of one does not prove a dispatch failed.
         observed = bool(ids) if baseline is None else bool(set(ids)-set(baseline))
-        if not observed:
-            age = now()-intent['requested_at'] if isinstance(intent.get('requested_at'), (int, float)) else None
-            waiting = intent.get('submitted') is True and age is not None and 0 <= age < 600
-            return result('awaiting_build' if waiting else 'build_dispatch_unconfirmed', desired, source, ok=waiting)
-        if intent.get('replacement') is True:
-            return result(state, desired, source, ok=False, build_runs=len(ids), recovery_exhausted=True)
-    if state not in ('build_required', 'build_failed', 'artifact_unavailable'):
-        return result(state, desired, source, ok=state == 'awaiting_build')
-    # Count externally commissioned builds too; never form an infinite retry
-    # loop for a broken revision. A new main revision restarts qualification.
-    if len(ids) >= 2:
+        unresolved = not observed
+        acknowledged = intent.get('submitted') is True
+        replacement_observed = observed and intent.get('replacement') is True
+        age = now()-intent['requested_at'] if isinstance(intent.get('requested_at'), (int, float)) else None
+    decision = repair_decision(state=state, attempts=len(ids), unresolved=unresolved,
+                               acknowledged=acknowledged, age_seconds=age,
+                               replacement_observed=replacement_observed)
+    if decision == 'wait':
+        return result('awaiting_build', desired, source)
+    if decision == 'reconcile':
+        return result('build_dispatch_unconfirmed', desired, source, ok=False)
+    if decision == 'forward_repair':
         return result(state, desired, source, ok=False, build_runs=len(ids), recovery_exhausted=True)
+    if decision != 'commission':
+        return result(state, desired, source, ok=state == 'awaiting_build')
     if remote_head() != desired:
         return result('source_advanced', desired, source)
     request = {'source_sha': desired, 'submitted': False, 'requested_at': now(),

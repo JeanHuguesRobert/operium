@@ -135,4 +135,17 @@ class Convergence(unittest.TestCase):
             self.assertEqual(m.recover_build('build_required',[],B,A)['detail']['state'],'awaiting_build')
             self.assertEqual(run.call_count,1)
 
+    def test_shared_recovery_never_promotes_unknown_to_repeatable(self):
+        decide=m.repair_decision
+        for state in ('build_required','build_failed','artifact_unavailable'):
+            self.assertEqual(decide(state=state,unresolved=True),'reconcile')
+            self.assertEqual(decide(state=state,unresolved=True,acknowledged=True,age_seconds=50),'wait')
+            self.assertEqual(decide(state=state,unresolved=True,acknowledged=True,age_seconds=600),'reconcile')
+            self.assertEqual(decide(state=state,attempts=0),'commission')
+            self.assertEqual(decide(state=state,attempts=1),'commission')
+            self.assertEqual(decide(state=state,attempts=2),'forward_repair')
+        for state in ('current','verified','artifact_ready','backend_not_current','deferred_resources'):
+            self.assertEqual(decide(state=state),'observe')
+        self.assertEqual(decide(state='awaiting_build'),'wait')
+
 if __name__=='__main__':unittest.main()

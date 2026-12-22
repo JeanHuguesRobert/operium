@@ -64,5 +64,20 @@ class Recovery(unittest.TestCase):
             root = Path(td)
             self.assertIsNone(m.verified_result(root, "a"*40, "b"*40))
 
+    def test_terminal_renderer_failures_share_bounded_repair_decision(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td)/'failure.json'; a,b,c = 'a'*40,'b'*40,'c'*40
+            key = m.local_repair_key(a,b,adapter=m.__file__)
+            self.assertEqual(m.local_failure_count(path,key),0)
+            for i in range(1,3):
+                r=m.local_failure_result(path,key,a,write_json=m.write_json,sync_dir=m.sync_dir)
+                self.assertEqual(r['detail']['build_runs'],i)
+                self.assertEqual(r['detail']['recovery_exhausted'],i==2)
+            self.assertEqual(m.local_failure_count(path,key),2)
+            self.assertEqual(m.local_failure_count(path,m.local_repair_key(c,b,adapter=m.__file__)),0)
+            self.assertEqual(m.local_failure_count(path,m.local_repair_key(a,c,adapter=m.__file__)),0)
+            other=Path(td)/'adapter.py'; other.write_text('fixed renderer')
+            self.assertEqual(m.local_failure_count(path,m.local_repair_key(a,b,adapter=other)),0)
+
 if __name__ == "__main__":
     unittest.main()
