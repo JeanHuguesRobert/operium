@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {pathToFileURL} from 'node:url';
 import {existsSync,readFileSync,realpathSync,mkdirSync,symlinkSync,writeFileSync,renameSync,mkdtempSync,rmSync,readdirSync,copyFileSync,openSync,closeSync,fstatSync,statSync,constants} from 'node:fs';
 import path from 'node:path';
-import {createHash} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 const base='/srv/cogentia/releases/mcp-cogentia';
 const repos='/srv/cogentia/repos';
 const sha=/^[a-f0-9]{40}$/;
@@ -203,7 +203,108 @@ function prepareMcpReleaseLocked(desired,{localApp=false}={}){
   verifyRelease(dest,desired,lock);
   return {ok:true,desired,active,app,revisions:lock.revisions,state:'prepared'};
 }
-export function reconcileMcp(){return withReleaseLifecycleLock(reconcileMcpLocked);}
+// Fixed root selected by the owner in systemd. The SHA is observed, never
+// passed to a restart request or used to select a source directory.
+const canonicalMcp=path.join(repos,'cogentia');
+const livingBranches={cogentia:'main',...reposSpec};
+export function livingSourcePlan(local,desired,startup=null){
+ const keys=Object.keys(livingBranches);
+ const valid=(source,k)=>source?.[k]?.branch===livingBranches[k]&&sha.test(source[k].revision||'')&&source[k].dirty===false;
+ const blocked=keys.filter(k=>!valid(local,k)||!sha.test(desired?.[k]||''));
+ const sync=keys.filter(k=>local?.[k]?.revision!==desired?.[k]);
+ const changed=keys.filter(k=>startup?.[k]?.revision!==desired?.[k]);
+ const startupKnown=keys.every(k=>valid(startup,k));
+ return {blocked,sync,changed,startupKnown};
+}
+export function livingMcpDecision({local,desired,startup,healthy}){
+ const plan=livingSourcePlan(local,desired,startup);
+ if(plan.blocked.length)return {...plan,state:'source_sync_blocked'};
+ if(plan.sync.length)return {...plan,state:'source_advanced'};
+ if(!plan.startupKnown)return {...plan,state:'startup_observation_required'};
+ if(!plan.changed.length&&healthy)return {...plan,state:'current'};
+ return {...plan,state:'restart_required'};
+}
+// Dependency/build changes need the existing package-manager qualification;
+// source-only updates use the existing application-owned preflight. Unknown
+// input changes are never silently classified as documentation-only.
+export function livingPreparationRequired(paths){
+ return paths.some(p=>/(^|\/)(package\.json|[^/]*lock\.(json|yaml|yml)|deno\.lock|pnpm-workspace\.yaml|\.npmrc|\.pnpmfile\.cjs|tsconfig[^/]*\.json)$/.test(p)||
+  /(^|\/)(deploy\/mcp-(events|inseme)-runtime|packages\/cop-core|scripts\/build[^/]*)(\/|$)/.test(p));
+}
+function inspectLivingUnit(){
+ const raw=run('systemctl',['show','mcp-cogentia.service','-p','WorkingDirectory','-p','MainPID','-p','ActiveState']);
+ return Object.fromEntries(raw.split('\n').map(l=>[l.slice(0,l.indexOf('=')),l.slice(l.indexOf('=')+1)]));
+}
+function livingDesired(){return Object.fromEntries(Object.entries(livingBranches).map(([name,branch])=>[name,remoteHead(name,branch)]));}
+function livingHealth(){try{return JSON.parse(run('curl',['-fsS','--max-time','5','http://127.0.0.1:8791/health']));}catch{return null;}}
+const healthyMcp=h=>h?.ok===true&&h?.mcp==='cogentia-mcp';
+const livingUnitValid=u=>u?.WorkingDirectory===canonicalMcp&&u.ActiveState==='active'&&/^[1-9][0-9]*$/.test(u.MainPID||'');
+export function reconcileLivingMcp(a){
+ let local=a.observe(),desired=a.desired(),h=a.health();
+ const detail=()=>({runtime_mode:'living_code',desired:desired.cogentia,installed_revision:local.cogentia?.revision??null,
+   active:h?.source_at_startup?.cogentia?.revision??null,revisions:desired,observed_at:new Date().toISOString()});
+ const finish=(state,ok,extra={})=>({...detail(),state,ok,...extra});
+ const before=a.inspect();
+ if(!livingUnitValid(before))return finish('observation_failed',false,{error:'canonical_unit_not_active'});
+ let plan=livingSourcePlan(local,desired,h?.source_at_startup);
+ if(plan.blocked.length)return finish('source_sync_blocked',false,{blocked:plan.blocked});
+ if(!plan.startupKnown)return finish('startup_observation_required',false);
+ // Check dependency-affecting changes before advancing any checkout.
+ const need=plan.changed.filter(name=>a.needsPreparation(name,h.source_at_startup[name].revision,desired[name]));
+ if(need.length)return finish('dependency_preparation_required',false,{blocked:need});
+ for(const name of plan.sync){
+  const result=a.sync(name,desired[name]);
+  if(!['CURRENT','FAST_FORWARDED'].includes(result.status))return finish('source_sync_blocked',false,{blocked:[name],sync_status:result.status});
+ }
+ local=a.observe();desired=a.desired();h=a.health();
+ plan=livingMcpDecision({local,desired,startup:h?.source_at_startup,healthy:healthyMcp(h)});
+ if(plan.state==='current')return finish('current',true);
+ if(plan.state!=='restart_required')return finish(plan.state,false,{blocked:plan.blocked});
+ const pending=plan.changed.filter(name=>a.needsPreparation(name,h.source_at_startup[name].revision,desired[name]));
+ if(pending.length)return finish('dependency_preparation_required',false,{blocked:pending});
+ a.preflight();
+ // Recheck after the preflight; concurrent changes must not be reported
+ // as loaded, and the owner-controlled restart remains the only effect route.
+ const after=a.inspect(),now=a.observe(),remote=a.desired();
+ if(after.MainPID!==before.MainPID||!livingUnitValid(after)||
+    JSON.stringify(now)!==JSON.stringify(local)||JSON.stringify(remote)!==JSON.stringify(desired))
+   return finish('source_advanced',false);
+ const receipt=a.restart();
+ h=a.health();local=a.observe();desired=a.desired();
+ const observed=a.inspect();
+ plan=livingMcpDecision({local,desired,startup:h?.source_at_startup,healthy:healthyMcp(h)});
+ const ok=receipt.ok===true&&receipt.new_pid===observed.MainPID&&observed.MainPID!==before.MainPID&&livingUnitValid(observed)&&plan.state==='current';
+ return finish(ok?'verified':receipt.ok===true?'observation_failed':receipt.state||'observation_failed',ok,{receipt:receipt.request_id??null,error:receipt.error??null});
+}
+async function livingAdapters(){
+ const {observeMcpSources}=await import(pathToFileURL(path.join(canonicalMcp,'scripts/lib/mcp-source-observation.js')).href);
+ const {syncExistingRepo}=await import(pathToFileURL(path.join(canonicalMcp,'scripts/ops/git-sync-clean-repos.js')).href);
+ return {observe:()=>observeMcpSources(canonicalMcp),desired:livingDesired,inspect:inspectLivingUnit,health:livingHealth,
+  sync:(name,expected)=>syncExistingRepo(path.join(repos,name),{apply:true,beforeMerge:({initial,remote})=>
+   remote===expected&&!livingPreparationRequired(run('git',['-C',path.join(repos,name),'diff','--name-only','-z','--no-renames',initial,remote]).split('\0').filter(Boolean))}),
+  needsPreparation:(name,from,to)=>{
+   if(from===to)return false;
+   // Remote observation may precede the local fetch. Fetch only Git objects,
+   // never an archive; the checked branch still supplies the desired tip.
+   try{run('git',['-C',path.join(repos,name),'cat-file','-e',to+'^{commit}']);}
+   catch{fetchPublished(name,livingBranches[name],to);}
+   return livingPreparationRequired(run('git',['-C',path.join(repos,name),'diff','--name-only','-z','--no-renames',from,to]).split('\0').filter(Boolean));
+  },
+  preflight:()=>run(process.execPath,['scripts/ops/check-mcp-release.js'],{cwd:canonicalMcp,timeout:120000}),
+  restart:()=>{
+   const request_id='living-mcp-'+randomUUID();
+   try{return JSON.parse(run(process.execPath,['scripts/super/service-restart-client.mjs','mcp-cogentia.service',request_id],{cwd:canonicalMcp,timeout:150000}));}
+   catch(e){try{return JSON.parse(String(e.stdout||''));}catch{throw Error('restart_outcome_unknown: '+request_id);}}
+  }};
+}
+export async function reconcileMcp(){
+ const unit=inspectLivingUnit();
+ if(unit.WorkingDirectory===canonicalMcp){
+  const adapter=await livingAdapters();
+  return withReleaseLifecycleLock(()=>reconcileLivingMcp(adapter));
+ }
+ return withReleaseLifecycleLock(reconcileMcpLocked);
+}
 function reconcileMcpLocked(){
   if(process.platform!=='linux')throw Error('unsupported_node');
   const {active}=activeApp(),desired=remoteHead('cogentia','main');
@@ -318,8 +419,8 @@ export function convergenceException(error){
 }
 async function workerResult(){
   try{
-   const detail=reconcileMcp();
-   if(detail.ok){
+   const detail=await reconcileMcp();
+   if(detail.ok&&detail.runtime_mode!=='living_code'){
     // Repair only a proven duplicate owner-local preparation; the protected
     // collector retains its independent preparation_present guard.
     if(readdirSync(base).some(name=>name.startsWith('.convergence-'))){
@@ -348,6 +449,12 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  if(args.length===1&&args[0]==='--deploy-ona'){
   try{const r=reconcileOna();console.log(JSON.stringify(r));process.exitCode=r.ok?0:1;}
   catch(e){console.error(JSON.stringify({ok:false,error:String(e.message).split('\n')[0]}));process.exitCode=1;}
+ }else if(args.length===1&&args[0]==='--check-living-code'){
+  try{
+   const a=await livingAdapters(),local=a.observe(),desired=a.desired(),unit=a.inspect();
+   const plan=livingSourcePlan(local,desired,a.health()?.source_at_startup);
+   console.log(JSON.stringify({runtime_mode:'living_code',unit:unit.WorkingDirectory===canonicalMcp?'canonical':'legacy',local,desired,plan,source_ready:plan.blocked.length===0&&plan.sync.length===0},null,2));
+  }catch(e){console.error(JSON.stringify({ok:false,error:String(e.message).split('\n')[0]}));process.exitCode=1;}
  }else if(!args.length){const r=await workerResult();console.log(JSON.stringify(r));process.exitCode=r.ok?0:1;}
  else{console.error('unsupported arguments');process.exitCode=1;}
 }

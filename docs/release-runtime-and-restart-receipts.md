@@ -5,7 +5,7 @@ visibility: public
 lifecycle_state: active
 language: en
 date: "2026-11-23"
-last_modified_at: "2026-12-11"
+last_modified_at: "2026-12-22"
 license: CC BY-SA 4.0
 affiliation: Institut Mariani / C.O.R.S.I.C.A., 1 cours Paoli, F-20250 Corte, Corsica
 update_policy: UP-DEFAULT-REVIEWED
@@ -87,6 +87,37 @@ still main. A manifest records the exact combination. Dependency-only
 updates require updating the application lock; this does not automatically
 advance an explicitly pinned dependency when its upstream main changes.
 No root broker changes or new permissions are involved.
+
+## Living Code MCP convergence — 22 December 2026 (source checkpoint)
+
+[Living Code](https://github.com/JeanHuguesRobert/cogentia/blob/main/research/living_code.md)
+replaces the choice of a release revision with convergence to the canonical
+branch. The existing job uses the canonical mode only when the owner has
+configured the fixed MCP working directory. It then uses the existing
+Cogentia clean-checkout synchronization helper, observes all four source
+repositories and the startup source observation exposed by MCP health,
+runs the existing application preflight when a restart is needed, and
+invokes the existing service.restart client without a revision argument.
+It neither prepares nor collects releases in that mode. The SHA is a
+source observation; the startup snapshot is not a complete loaded-code
+or dependency attestation.
+
+The initial pilot refuses dirty or unknown sources, unqualified changes
+to dependency/build inputs and concurrent mainline advances. Such cases
+are reconciliation obligations, not reasons to reset the checkout or
+deploy an older revision. The source-only readiness probe is
+`node scripts/ops/mainline-convergence.js --check-living-code`; it
+does not synchronize, restart, prepare a release or install anything.
+Automatic dependency preparation, selective documentary updates and
+recovery after missing startup observation are not yet qualified. The
+existing independently authorized owner restart remains available for
+recovery after source and dependency qualification.
+
+The legacy job remains available until the owner migration. Do not
+switch MCP before the controller and the actual ONA worker are updated
+and the canonical inputs are ready. The root-owned broker is unchanged
+by this worker. Inox currently uses its historical master branch; no
+automatic branch rename. No additional scheduler or release registry.
 
 ## Per-node convergence targets — 11 December 2026
 

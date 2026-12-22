@@ -72,3 +72,13 @@ test('collection completion separate from convergence, verified batch history re
  assert.equal(busy.state,'deferred_busy');assert.equal(busy.complete,null);assert.equal(busy.verified_removed,16);
  assert.equal(projectConvergence({state:'deferred_busy',ok:true},{component:'mcp-cogentia',source:'ona-job-journal',observedAt:at,now}).converged,null);
 });
+
+test('ONA retains a fresh Living Code blocker without reporting convergence',async()=>{
+ const at=new Date(now-3000).toISOString();
+ const blocked={runtime_mode:'living_code',state:'source_sync_blocked',ok:false,desired:'a'.repeat(40),installed_revision:'a'.repeat(40),observed_at:at};
+ const db={prepare:sql=>({get:()=>sql.includes('scheduled_jobs')?{last_run_at:at,last_ok:0}:{logged_at:at,detail_json:JSON.stringify({ok:false,detail:blocked})}})};
+ const r=await readNodeConvergence({hostname:'other'},db,{now});
+ assert.equal(r.items[0].state,'source_sync_blocked');
+ assert.equal(r.items[0].converged,false);
+ assert.equal(r.items[0].runtime_mode,'living_code');
+});

@@ -96,3 +96,57 @@ test('collector code changes, age and retirement of ONA dependencies reopen a co
  assert.equal(collectionCacheCurrent(cached,{...input,pendingRetirement:true}),false);
  assert.equal(collectionCacheCurrent({...cached,collector_sha256:undefined},input),false);
 });
+
+import {livingSourcePlan,livingMcpDecision,livingPreparationRequired,reconcileLivingMcp} from './ops/mainline-convergence.js';
+const sourceBranches={cogentia:'main',Inox:'master',inseme:'main',operium:'main'};
+const vector=rev=>Object.fromEntries(Object.keys(sourceBranches).map(k=>[k,rev]));
+const sources=rev=>Object.fromEntries(Object.entries(sourceBranches).map(([k,branch])=>[k,{branch,revision:rev,dirty:false}]));
+test('Living Code observes all siblings, retains historical Inox branch and refuses dirty or unknown input',()=>{
+ const local=sources(a),desired=vector(a);
+ assert.equal(livingMcpDecision({local,desired,startup:sources(a),healthy:true}).state,'current');
+ assert.equal(livingMcpDecision({local,desired,startup:null,healthy:true}).state,'startup_observation_required');
+ assert.equal(livingMcpDecision({local,desired:vector(b),startup:sources(a),healthy:true}).state,'source_advanced');
+ local.inseme.dirty=true;
+ assert.deepEqual(livingSourcePlan(local,desired).blocked,['inseme']);
+ assert.equal(livingMcpDecision({local,desired,startup:sources(a),healthy:true}).state,'source_sync_blocked');
+});
+test('Living Code does not classify dependency/build changes as source-only',()=>{
+ for(const p of ['pnpm-lock.yaml','packages/foo/package.json','deploy/mcp-events-runtime/package-lock.json','packages/cop-core/src/index.ts','deno.lock','tsconfig.build.json','scripts/build-foo.js'])
+  assert.equal(livingPreparationRequired([p]),true,p);
+ assert.equal(livingPreparationRequired(['scripts/cogentia.js']),false);
+});
+function livingFixture({dirty=false,dep=false,advance=false,unknown=false,already=false,badReceipt=false}={}){
+ let local=sources(already?b:a),desired=vector(b),startup=unknown?null:sources(already?b:a),pid='10';
+ if(dirty)local.cogentia.dirty=true;
+ const calls=[];
+ const adapter={
+  observe:()=>structuredClone(local),desired:()=>structuredClone(desired),
+  health:()=>({ok:true,mcp:'cogentia-mcp',source_at_startup:structuredClone(startup)}),
+  inspect:()=>({WorkingDirectory:'/srv/cogentia/repos/cogentia',ActiveState:'active',MainPID:pid}),
+  needsPreparation:()=>dep,
+  sync:(name,expected)=>{assert.equal(expected,desired[name]);calls.push('sync:'+name);local[name].revision=expected;return {status:'FAST_FORWARDED'};},
+  preflight:()=>{calls.push('preflight');if(advance)desired.cogentia='c'.repeat(40);},
+  restart:(...args)=>{assert.equal(args.length,0);calls.push('restart');pid='11';startup=sources(b);return {ok:true,state:'verified',new_pid:badReceipt?'12':pid,request_id:'fixture'};}
+ };
+ return {adapter,calls};
+}
+test('Living Code synchronizes the real repositories and restarts without a SHA selector',()=>{
+ const f=livingFixture(),r=reconcileLivingMcp(f.adapter);
+ assert.equal(r.ok,true);assert.equal(r.state,'verified');assert.equal(r.active,b);
+ assert.deepEqual(f.calls,['sync:cogentia','sync:Inox','sync:inseme','sync:operium','preflight','restart']);
+});
+test('Living Code keeps current processes and preserves WIP or unqualified dependencies',()=>{
+ for(const [options,state,ok] of [
+  [{already:true},'current',true],[{dirty:true},'source_sync_blocked',false],
+  [{dep:true},'dependency_preparation_required',false],[{unknown:true},'startup_observation_required',false]
+ ]){
+  const f=livingFixture(options),r=reconcileLivingMcp(f.adapter);
+  assert.equal(r.state,state);assert.equal(r.ok,ok);assert.deepEqual(f.calls,[]);
+ }
+});
+test('Living Code observes concurrent advance and rejects mismatched restart receipts',()=>{
+ const f=livingFixture({advance:true}),r=reconcileLivingMcp(f.adapter);
+ assert.equal(r.state,'source_advanced');assert.equal(r.ok,false);assert.ok(!f.calls.includes('restart'));
+ const g=livingFixture({badReceipt:true}),bad=reconcileLivingMcp(g.adapter);
+ assert.equal(bad.ok,false);assert.equal(bad.state,'observation_failed');
+});
