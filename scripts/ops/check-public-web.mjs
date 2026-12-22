@@ -2,6 +2,7 @@ import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
+import { probeHttps } from './hosted-browser-functional-probe.js'
 
 const load = async path => JSON.parse(await readFile(path, 'utf8'))
 async function configuredHosts(caddyRoot) {
@@ -91,6 +92,35 @@ export async function observePending(host, fetchImpl = fetch) {
   }
 }
 
+// Only aggregate listener evidence leaves this node. Never expose registry identities,
+// credentials, ports or claim an authenticated desktop session from a TLS response.
+export async function observeHostedBrowserBackends({
+  registryPath = '/etc/operium/hosted-browser/router.json', loadRegistry = load, probeListener = probeHttps,
+} = {}) {
+  const unknown = reason => ({ state: 'unknown', reason, functional_session: 'unverified' })
+  let registry
+  try { registry = await loadRegistry(registryPath) } catch { return unknown('registry_unavailable') }
+  if (registry?.version !== 1 || !Array.isArray(registry.workspaces) || registry.workspaces.length > 32 ||
+      registry.workspaces.some(w => !w || typeof w.enabled !== 'boolean' || w.host !== '127.0.0.1' ||
+        !Number.isInteger(w.port) || w.port < 1024 || w.port > 65535) ||
+      new Set(registry.workspaces.map(w => w.port)).size !== registry.workspaces.length)
+    return unknown('registry_invalid')
+  const enabled = registry.workspaces.filter(w => w.enabled)
+  let responsive = 0, unavailable = 0, unverified = 0
+  for (let i = 0; i < enabled.length; i += 6) {
+    const results = await Promise.allSettled(enabled.slice(i, i + 6).map(async w =>
+      probeListener({host:'127.0.0.1', port:w.port, timeoutMs:3000, allowSelfSigned:true})))
+    for (const result of results) {
+      if (result.status !== 'fulfilled') unverified++
+      else if (result.value?.status === 'responsive') responsive++
+      else if (result.value?.status === 'failed') unavailable++
+      else unverified++
+    }
+  }
+  return {state: unavailable ? 'unavailable' : unverified ? 'unknown' : enabled.length ? 'listener_responsive' : 'no_enabled_workspaces',
+    enabled:enabled.length, responsive, unavailable, unverified, functional_session:'unverified'}
+}
+
 const publicWebReportPath = '/var/lib/cogentia/state/public-web/latest.json'
 
 async function run(args, { print = true } = {}) {
@@ -162,7 +192,10 @@ async function run(args, { print = true } = {}) {
     const observations = await Promise.all(batch.map(host => observePending(host)))
     batch.forEach((host, i) => { pendingObservations[host] = observations[i] })
   }
+  const hostedBrowser = checks.some(check => check.url === 'https://browser.fractavolta.com/')
+    ? await observeHostedBrowserBackends() : null
   const report = { observed_at: new Date().toISOString(), checks,
+    ...(hostedBrowser ? {hosted_browser_backends:hostedBrowser} : {}),
     pending: targeted ? {} : pending, pending_observations: pendingObservations,
     retired: targeted ? {} : retired, unclassified, judgment_needed: judgmentNeeded }
   const json = JSON.stringify(report, null, 2)
@@ -188,7 +221,7 @@ async function run(args, { print = true } = {}) {
   } else if (print) {
     console.log(json)
   }
-  return { report, ok: checks.every(check => check.ok), detail: { checked: checks.length, failed: checks.filter(check => !check.ok).length } }
+  return { report, ok: checks.every(check => check.ok), detail: { checked: checks.length, failed: checks.filter(check => !check.ok).length, ...(hostedBrowser ? {hosted_browser_backends:hostedBrowser.state} : {}) } }
 }
 
 const publicationProfile = '/srv/cogentia/repos/barons-Mariani/scripts/ops/living-book-publication-profiles.json'

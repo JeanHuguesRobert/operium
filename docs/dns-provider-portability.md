@@ -73,6 +73,12 @@ endpoint exit status. Intentionally retired names are listed separately, not
 probed. NASA displays these categories together with the published-check
 count; older reports without observations explicitly show pending names as
 not probed. The inventory is not an exhaustive DNS-zone survey.
+For Hosted Browser, public HTTP 401 verifies only the authentication edge.
+A separate aggregate of enabled local registry listeners reuses the bounded
+HTTPS observer; unavailable or unknown listeners are visible even when the
+edge passes. No workspace identities, credentials, ports or authenticated
+desktop evidence are published. A stopped workspace is unavailable, not an
+automatic restart request; the public-endpoint denominator remains separate.
 
 After a change, select one or more published hosts or exact URLs. Host
 selection covers every configured protocol and path for that host. A

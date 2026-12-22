@@ -37,3 +37,17 @@ test('pending reachability is separate from publication and captures transport e
   const error=new TypeError('fetch failed',{cause:{code:'ENOTFOUND'}});
   assert.deepEqual((await observePending(host,async()=>{throw error})).observed,{error:'ENOTFOUND'});
 });
+
+
+test('hosted browser edge success does not imply enabled backend availability',async()=>{
+  const {observeHostedBrowserBackends}=await import('./ops/check-public-web.mjs');
+  const registry={version:1,workspaces:[{enabled:true,host:'127.0.0.1',port:8444,id:'private-id',bcrypt_hash:'private-hash'}, {enabled:true,host:'127.0.0.1',port:8445}, {enabled:false,host:'127.0.0.1',port:8446}]};
+  const ports=[];
+  const result=await observeHostedBrowserBackends({loadRegistry:async()=>registry,probeListener:async({port})=>{ports.push(port);return {status:port===8444?'failed':'responsive'}}});
+  assert.deepEqual(result,{state:'unavailable',enabled:2,responsive:1,unavailable:1,unverified:0,functional_session:'unverified'});
+  assert.deepEqual(ports,[8444,8445]);
+  assert.ok(!JSON.stringify(result).includes('private'));
+  assert.equal((await observeHostedBrowserBackends({loadRegistry:async()=>{throw Error('missing')}})).state,'unknown');
+  assert.equal((await observeHostedBrowserBackends({loadRegistry:async()=>({version:1,workspaces:[{enabled:true,host:'example.test',port:8444}]}),probeListener:()=>assert.fail('nonloopback')})).state,'unknown');
+  assert.equal((await observeHostedBrowserBackends({loadRegistry:async()=>registry,probeListener:async()=>({status:'responsive'})})).state,'listener_responsive');
+});

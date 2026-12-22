@@ -169,3 +169,13 @@ try {
   assert.match(html,/retired\.example\.test/);
   assert.match(renderPublicWeb({...fixture,pending_observations:undefined}),/2 pending \(0 unavailable, 2 not probed\)/);
 }
+
+{
+  const {renderPublicWeb}=await import('../lib/node-agent/nasa-portal.js');
+  const fixture={checks:[{url:'https://browser.fractavolta.com/',ok:true,expected:{status:401},observed:{status:401}}],hosted_browser_backends:{state:'unavailable',enabled:3,responsive:2,unavailable:1,unverified:0}};
+  const html=renderPublicWeb(fixture);
+  assert.match(html,/Auth edge OK only/);
+  assert.match(html,/2\/3 listeners responsive · 1 unavailable/);
+  assert.match(html,/Authenticated desktop usability not verified/);
+  assert.match(renderPublicWeb({...fixture,hosted_browser_backends:undefined}),/Not observed/);
+}
