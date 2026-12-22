@@ -102,8 +102,19 @@ It neither prepares nor collects releases in that mode. The SHA is a
 source observation; the startup snapshot is not a complete loaded-code
 or dependency attestation.
 
-The initial pilot refuses dirty or unknown sources, unqualified changes
-to dependency/build inputs and concurrent mainline advances. Such cases
+The pilot distinguishes repository dirtiness from execution-input
+dirtiness. The first narrow reviewed scope excludes only the standalone
+Inseme owner webhook enrollment entrypoint and its dedicated test, neither
+imported by the three service entrypoints. Unknown paths and unmerged
+records remain relevant. Startup health reports both observations; it
+does not disclose WIP paths or claim a dirty repository is clean.
+The current published tip is still required; an actual fast-forward
+continues to require an entirely clean checkout under the existing
+replication helper. This is a conservative first qualification, not an
+exhaustive dependency graph or a license to run unpublished owner scripts.
+Changes to the entrypoint/dispatch relationships require requalification.
+The pilot refuses dirty execution inputs or unknown sources, unqualified
+changes to dependency/build inputs and concurrent mainline advances. Such cases
 are reconciliation obligations, not reasons to reset the checkout or
 deploy an older revision. The source-only readiness probe is
 `node scripts/ops/mainline-convergence.js --check-living-code`; it

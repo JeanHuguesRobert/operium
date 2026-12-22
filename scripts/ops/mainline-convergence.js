@@ -214,8 +214,11 @@ const livingTargets=Object.freeze({
 const livingBranches={cogentia:'main',...reposSpec};
 export function livingSourcePlan(local,desired,startup=null){
  const keys=Object.keys(livingBranches);
- const valid=(source,k)=>source?.[k]?.branch===livingBranches[k]&&sha.test(source[k].revision||'')&&source[k].dirty===false;
- const blocked=keys.filter(k=>!valid(local,k)||!sha.test(desired?.[k]||''));
+ const valid=(source,k)=>source?.[k]?.branch===livingBranches[k]&&sha.test(source[k].revision||'')&&
+  typeof source[k].dirty==='boolean'&&
+  (source[k].execution_dirty===false||(source[k].execution_dirty===undefined&&source[k].dirty===false));
+ const blocked=keys.filter(k=>!valid(local,k)||!sha.test(desired?.[k]||'')||
+  (local[k].dirty===true&&local[k].revision!==desired[k]));
  const sync=keys.filter(k=>local?.[k]?.revision!==desired?.[k]);
  const changed=keys.filter(k=>startup?.[k]?.revision!==desired?.[k]);
  const startupKnown=keys.every(k=>valid(startup,k));

@@ -167,3 +167,13 @@ test('Consent and independent ONA use the same canonical convergence contract',(
   assert.deepEqual(f.calls,['sync:cogentia','sync:Inox','sync:inseme','sync:operium','preflight','restart']);
  }
 });
+
+test('independent WIP does not block current execution inputs, but still prevents dirty fast-forward',()=>{
+ const local=sources(a),desired=vector(a);
+ local.inseme.dirty=true;local.inseme.execution_dirty=false;
+ const startup=structuredClone(local);
+ assert.equal(livingMcpDecision({local,desired,startup,healthy:true}).state,'current');
+ assert.deepEqual(livingSourcePlan(local,{...desired,inseme:b},startup).blocked,['inseme']);
+ local.inseme.execution_dirty=true;
+ assert.deepEqual(livingSourcePlan(local,desired,startup).blocked,['inseme']);
+});
