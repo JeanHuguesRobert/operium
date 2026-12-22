@@ -378,3 +378,14 @@ with tempfile.TemporaryDirectory(prefix='mcp-events-runtime-') as td:
     (resource/'package.js').write_text('export const fixture=1;')
     assert m.qualify(base,repos,rev,set())['links'][m.EVENTS_MODULES]==str(resource)
 print('MCP_EVENTS_SHARED_RUNTIME_GC_TEST_PASS')
+
+with tempfile.TemporaryDirectory(prefix='gc-canonical-identity-') as td:
+    root=Path(td).resolve()
+    repos=root/'repos';repos.mkdir()
+    base=root/'releases';base.mkdir()
+    for target,app in [('mcp-cogentia','cogentia'),('operium-node-agent','operium')]:
+        (repos/app).mkdir()
+        assert m.collection_root_identity(str(repos/app),base,repos,target)=='main'
+        assert m.collection_root_identity(str(base/('a'*40)/app),base,repos,target)=='a'*40
+        reject(lambda:m.collection_root_identity(str(root/app),base,repos,target),'Unexpected active')
+print('LIVING_CODE_COLLECTION_IDENTITY_TEST_PASS')

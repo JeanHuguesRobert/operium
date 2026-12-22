@@ -887,10 +887,30 @@ def reconcile_preparations():
     finally:os.close(fd)
 
 
+def collection_root_identity(directory, base, repos, target):
+    app='operium' if target=='operium-node-agent' else 'cogentia'
+    if directory==str(repos/app):
+        require((repos/app).is_dir() and not (repos/app).is_symlink()
+                and (repos/app).resolve()==repos/app, 'Unexpected canonical root')
+        return 'main'
+    match=re.fullmatch(re.escape(str(base))+r'/([a-f0-9]{40})/'+app,directory)
+    require(match is not None,'Unexpected active release directory')
+    return match.group(1)
+
+
+def active_collection_identity():
+    directory=subprocess.check_output(['systemctl','show',TARGET+'.service','-p','WorkingDirectory','--value'],text=True).strip()
+    return collection_root_identity(directory,BASE,REPOS,TARGET)
+
+
 def collect(request_id, *, phase_protocol=False):
     protected_lock_proof(3, request_id)
     if phase_protocol:
         print(json.dumps({'phase':'ready','request_id':request_id}),flush=True)
+    prefix='ona-self-gc-' if TARGET=='operium-node-agent' else 'ona-gc-'
+    match=re.fullmatch(re.escape(prefix)+r'(main|[a-f0-9]{40})-[0-9]{13}',request_id)
+    require(match is not None and active_collection_identity()==match.group(1),
+            'Collection runtime identity differs')
     fd = os.open(LIFECYCLE_LOCK, os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW, 0o600)
     try:
         st=os.fstat(fd)
@@ -935,10 +955,9 @@ def collect(request_id, *, phase_protocol=False):
             return {'ok':False,'state':'busy','removed':0,'reason':'scan_budget_exhausted'}
         # Only a completed scan for the exact active revision suppresses
         # subsequent scans. A full batch remains outstanding work.
-        active=subprocess.check_output(['systemctl','show',TARGET+'.service','-p','WorkingDirectory','--value'],text=True).strip()
-        match=re.fullmatch(re.escape(str(BASE))+r'/([a-f0-9]{40})/'+('operium' if TARGET=='operium-node-agent' else 'cogentia'),active)
-        require(match is not None,'Unexpected active MCP directory')
-        result.update(active=match.group(1),complete=complete,collector_sha256=COLLECTOR_SHA256)
+        active=active_collection_identity()
+        require(active==match.group(1),'Collection runtime identity changed')
+        result.update(active=active,complete=complete,collector_sha256=COLLECTOR_SHA256)
         temp=RECEIPTS/(receipt_prefix()+'latest.'+str(os.getpid())+'.tmp')
         with temp.open('x') as out:
             out.write(json.dumps(result,sort_keys=True)+'\n');out.flush();os.fsync(out.fileno())
