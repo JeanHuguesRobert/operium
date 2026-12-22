@@ -154,3 +154,5 @@ vite.config.ts.timestamp-*
 # Local Operium runtime
 .operium/
 
+# Generated Python bytecode
+__pycache__/

@@ -1,0 +1,14 @@
+[Unit]
+Description=Local-only Bulwark preview proxy
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/node %h/.local/lib/bulwark-preview/proxy.mjs
+Restart=on-failure
+RestartSec=3
+UMask=0077
+MemoryMax=128M
+
+[Install]
+WantedBy=default.target
