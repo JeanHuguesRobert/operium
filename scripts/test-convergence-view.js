@@ -18,7 +18,7 @@ test('read only typed observations and retain last valid receipt',()=>{
  assert.deepEqual(latestReceipt('noise\n'+line+'\n{"event":"other"}'),detail);
 });
 test('local identity selects only its enrolled source',async()=>{
- const db={prepare:()=>({get:()=>undefined})};
+ const db={prepare:()=>({get:()=>undefined,all:()=>[]})};
  const reads=[];
  const result=await readNodeConvergence({hostname:'i7-thinkpad-jhr'},db,{now,readOwnerReceipt:async s=>{reads.push(s);return detail}});
  assert.deepEqual(reads,['windows-owner-receipt']);assert.equal(result.items[0].converged,true);
@@ -76,7 +76,7 @@ test('collection completion separate from convergence, verified batch history re
 test('ONA retains a fresh Living Code blocker without reporting convergence',async()=>{
  const at=new Date(now-3000).toISOString();
  const blocked={runtime_mode:'living_code',state:'source_sync_blocked',ok:false,desired:'a'.repeat(40),installed_revision:'a'.repeat(40),observed_at:at};
- const db={prepare:sql=>({get:()=>sql.includes('scheduled_jobs')?{last_run_at:at,last_ok:0}:{logged_at:at,detail_json:JSON.stringify({ok:false,detail:blocked})}})};
+ const db={prepare:sql=>({all:()=>[{job_id:'convergence:mcp-cogentia',last_run_at:at,last_ok:0}],get:()=>({logged_at:at,detail_json:JSON.stringify({ok:false,detail:blocked})})})};
  const r=await readNodeConvergence({hostname:'other'},db,{now});
  assert.equal(r.items[0].state,'source_sync_blocked');
  assert.equal(r.items[0].converged,false);
@@ -138,6 +138,34 @@ test('JHN convergence needs public bytes, current source or proven equivalent in
   record({...d,state:'awaiting_build',active:a,installed_revision:a});assert.equal((await read()).converged,false);
   record({...d,state:'publication_unverified',ok:false},false);assert.equal((await read()).state,'publication_unverified');
   db.prepare('INSERT INTO event_log(kind,detail_json,logged_at,expires_at) VALUES(?,?,?,?)').run('ona.job.started',JSON.stringify({job_id:id}),at,at);
-  assert.equal((await read()).state,'run_in_progress');
+  assert.equal((await read()).state,'receipt_missing');
  }finally{db.close();}
+});
+
+import {createJobScheduler} from '../lib/node-agent/job-scheduler.js';
+import {mkdtempSync,writeFileSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+test('all enrolled convergence targets expose durable starts and bounded repair receipts',async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'ona-convergence-view-'));
+ const {db}=openNodeMemoryDb({dbPath:':memory:'});
+ try{
+  const script=join(dir,'fixture.mjs');writeFileSync(script,'export async function runScheduledHeartbeat({fetch}) {return fetch();}');
+  const id='convergence:living-books:previews',a='a'.repeat(40);
+  syncScheduledJobs(db,[{job_id:id,kind:'script',enabled:true,interval_ms:60000,config:{script,settle_wakes:true}}]);
+  const scheduler=createJobScheduler({db,config:{env:{}}});
+  const wake=ref=>wakeScheduledJob(db,{jobId:id,observationRef:ref});
+  const read=async()=> (await readNodeConvergence({hostname:'fixture'},db)).items[0];
+  wake('source:1');
+  await scheduler.runDueJobs({fetch:async()=>{
+   assert.equal((await read()).state,'receipt_missing');assert.notEqual((await read()).converged,true);
+   return {ok:false,detail:{ok:false,state:'build_failed',desired:a,recovery_exhausted:true}};
+  }});
+  const failure=await read();assert.equal(failure.state,'build_failed');assert.equal(failure.recovery_exhausted,true);assert.notEqual(failure.converged,true);
+  assert.equal(projectPeerConvergence({schema:'operium.node.convergence.v1',items:[failure]}).items[0].recovery_exhausted,true);
+  wake('source:2');
+  await scheduler.runDueJobs({fetch:async()=>({ok:true,detail:{ok:true,state:'verified',desired:a,active:a}})});
+  const good=await read();assert.equal(good.converged,true);assert.equal(good.wake_buffer.pending,0);
+  assert.equal(projectPeerConvergence({schema:'operium.node.convergence.v1',items:[good]}).items[0].converged,true);
+ }finally{db.close();rmSync(dir,{recursive:true,force:true});}
 });
