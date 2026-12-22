@@ -585,3 +585,46 @@ matching remote resource run. The old protected SSH trigger and GitHub
 credentials/configuration were not removed; their owner-controlled retirement
 is distinct from switching off the consumer. No claim of full generic COP
 compute admission or complete removal of GitHub-hosted previews.
+
+### Public working previews: local production, remote compute only — 22 December 2026
+
+Barons-Mariani 4d1fc306 exposes the common preview production program
+`python3 -B scripts/ops/build-living-books-previews.py`: existing HTML,
+PDF and EPUB renderers, declared editorial indexes, input and output digest
+verification and existing preview reconciliation tests. The last automatic
+remote invocation of the shared program (51055975844) succeeded.
+
+Fracta2 measurements on published source 3425d912: four working HTML books,
+three editorial indexes and five additional files (12 outputs total);
+2.82 s with verified companion formats, 7.13 s cold PDF/EPUB render, 2.14 s
+repeat with byte-identical verified outputs. Cold Chromium PDF bytes differed
+from the previously retained PDF, as expected; its verified receipt avoids
+gratuitous regeneration. Peak measured process RSS 29756, 247244 and 29712
+KiB respectively; not aggregate cgroup peaks.
+
+Operium d4709de adds the local preview reconciliation consumer. It reuses
+the existing compute custody lock, resource admission and ONA calendar,
+renders from published main, checks the exact declared output scope,
+commits only changed projections, and verifies the remote Git result.
+A receipt under the existing compute state binds the verified committed
+bytes. A missing or corrupt derived receipt is reconstructed from Git.
+No new queue or resident service. A disposable input worktree preserves
+independent editorial WIP; only if generated files change, a temporary
+local branch is used for the ordinary Git hooks and nonforced main push.
+Its derived contents are collected after reconciliation. No remote feature
+branch or alternative runtime. A real Git fixture with a disposable bare
+remote demonstrated changed-output commit/push, preservation of WIP,
+lost-receipt recovery and repair of a corrupt receipt without a second
+publication. Production had no changed preview bytes, so a changed-output
+production push is not yet demonstrated.
+
+First actual ONA preview reconciliation succeeded at 12:24:21 UTC;
+15-minute cadence. Barons-Mariani 2bc374ee then removed automatic preview
+production from Actions and its repository write permission. The retained
+workflow is explicit dispatch, read-only compute and independent tests.
+Local reconciliation of exact 2bc374ee took 10.35 s including source
+acquisition and verification, then 2.18 s for receipt reuse. All 12 outputs
+verified, no generated commit, no surviving temporary branch or stage, no
+matching automatic remote preview run. All three Living Book calendar jobs
+healthy at 12:25:52 UTC. No frozen edition or live site activation in this
+increment. GitHub Pages remains a separate hosting/projection facility.
