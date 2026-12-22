@@ -389,3 +389,31 @@ with tempfile.TemporaryDirectory(prefix='gc-canonical-identity-') as td:
         assert m.collection_root_identity(str(base/('a'*40)/app),base,repos,target)=='a'*40
         reject(lambda:m.collection_root_identity(str(root/app),base,repos,target),'Unexpected active')
 print('LIVING_CODE_COLLECTION_IDENTITY_TEST_PASS')
+
+with tempfile.TemporaryDirectory(prefix='gc-borrowed-inseme-') as td:
+    import shutil
+    root=Path(td).resolve();repos=root/'repos';repos.mkdir()
+    source=repos/'inseme';source.mkdir();git(source,'init','-b','main')
+    pkg=source/'packages/cop-core';pkg.mkdir(parents=True)
+    (pkg/'package.json').write_text('{"name":"@inseme/cop-core"}')
+    (source/'apps/platform').mkdir(parents=True)
+    (source/'apps/platform/source.js').write_text('export {};')
+    git(source,'add','.');git(source,'-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-m','source')
+    rev=git(source,'rev-parse','HEAD');git(source,'update-ref','refs/remotes/origin/main',rev)
+    old=root/'old';old.mkdir()
+    subprocess.run(['git','-C',str(source),'archive',rev],stdout=subprocess.PIPE,check=True)
+    shutil.copytree(source,old/'inseme',ignore=shutil.ignore_patterns('.git'))
+    q=old/'inseme';(q/'REVISION').write_text(rev+'\n')
+    runtime=root/'runtime';(runtime/'node_modules/yaml').mkdir(parents=True)
+    (q/'.runtime-deps').symlink_to(runtime)
+    (q/'apps/platform/node_modules').symlink_to('../../.runtime-deps/node_modules')
+    (q/'node_modules/@inseme').mkdir(parents=True)
+    (q/'node_modules/@inseme/cop-core').symlink_to('../../packages/cop-core')
+    (q/'node_modules/yaml').symlink_to('../.runtime-deps/node_modules/yaml')
+    assert len(m.qualify_borrowed_inseme_source(repos,rev,q))==4
+    (q/'unique.txt').write_text('keep')
+    reject(lambda:m.qualify_borrowed_inseme_source(repos,rev,q),'Unexpected source extras')
+    (q/'unique.txt').unlink()
+    (q/'node_modules/yaml').unlink();(q/'node_modules/yaml').symlink_to(runtime)
+    reject(lambda:m.qualify_borrowed_inseme_source(repos,rev,q),'generated link differs')
+print('BORROWED_INSEME_SOURCE_GC_TEST_PASS')

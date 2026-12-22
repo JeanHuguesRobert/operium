@@ -417,6 +417,33 @@ def qualify_ona(base,repos,rev,protected):
             **({'owned_duplicate':owned_duplicate} if owned_duplicate else {})}
 
 
+def qualify_borrowed_inseme_source(repos, revision, source):
+    # This historical generator copied published source, but borrowed
+    # every dependency. Only its exact generated links are admissible.
+    runtime=source/'.runtime-deps'
+    require(runtime.is_symlink() and runtime.is_dir() and
+            not runtime.resolve().is_relative_to(source.resolve()),
+            'Inseme runtime is not borrowed')
+    modules=runtime/'node_modules'
+    require(modules.is_dir(),'Borrowed Inseme modules missing')
+    links={'.runtime-deps':os.readlink(runtime),
+           'apps/platform/node_modules':'../../.runtime-deps/node_modules'}
+    for entry in modules.iterdir():
+        if not entry.name.startswith('.') and entry.name!='@inseme':
+            links['node_modules/'+entry.name]='../.runtime-deps/node_modules/'+entry.name
+    for entry in (source/'packages').iterdir():
+        if not entry.is_dir() or not (entry/'package.json').is_file():continue
+        name=json.loads((entry/'package.json').read_bytes()).get('name','')
+        if re.fullmatch(r'@inseme/[a-z0-9-]+',name):
+            links['node_modules/'+name]='../../packages/'+entry.name
+    for rel,target in links.items():
+        link=source/rel
+        require(link.is_symlink() and os.readlink(link)==target and link.exists(),
+                'Inseme generated link differs: '+rel)
+    verify_published_source(repos,'inseme',revision,source,{'REVISION',*links})
+    return links
+
+
 def qualify(base, repos, rev, protected):
     if TARGET=='operium-node-agent':return qualify_ona(base,repos,rev,protected)
     require(SHA.fullmatch(rev) is not None and rev not in protected, 'Referenced or invalid revision')
@@ -447,10 +474,14 @@ def qualify(base, repos, rev, protected):
                 'Manifest differs from published dependency lock')
         for name, revision in revisions.items():
             link = p/name
-            require(link.is_symlink() and link.is_dir(), 'Not a thin release: '+name)
-            require((link/'REVISION').read_bytes() == (revision+'\n').encode(),
-                    'Dependency revision differs: '+name)
-            links[name] = os.readlink(link)
+            if name=='inseme' and not link.is_symlink():
+                links.update({'inseme/'+rel:target for rel,target in
+                              qualify_borrowed_inseme_source(repos,revision,link).items()})
+            else:
+                require(link.is_symlink() and link.is_dir(), 'Not a thin release: '+name)
+                require((link/'REVISION').read_bytes() == (revision+'\n').encode(),
+                        'Dependency revision differs: '+name)
+                links[name] = os.readlink(link)
         require(digest((p/'inseme/.runtime-deps/package-lock.json').read_bytes())
                 == lock['inseme_runtime_lock_sha256'], 'Runtime lock differs')
         sources = [('cogentia', rev, 'origin/main', {'REVISION','node_modules'})]
