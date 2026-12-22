@@ -628,3 +628,31 @@ verified, no generated commit, no surviving temporary branch or stage, no
 matching automatic remote preview run. All three Living Book calendar jobs
 healthy at 12:25:52 UTC. No frozen edition or live site activation in this
 increment. GitHub Pages remains a separate hosting/projection facility.
+
+### SPF dependent convergence — 22 December 2026
+
+The existing ONA convergence target catalogue accepts `forward_to` edges
+between enabled targets on the same node. The graph must be acyclic; neither
+external observations nor worker results choose a successor. An exact verified
+convergence (including a recovered current result) appends each downstream
+wake in the same SQLite transaction as the producer completion, its schedule
+and its admitted wake settlement. The existing wake stream deduplicates
+producer identity, observed revision and optional verified tree digest. A new
+wake during execution remains pending; a deferred or failed result cannot
+settle or forward. Pending convergence retries at a bounded interval of at
+most one minute; normal periodic fallback remains. Changed forward bindings
+are observed promptly to seed the chain without a manual database edit.
+
+Fracta2's declared chain is previews -> resources -> Capable publication.
+The resource reconciler requires the verified committed preview revision
+under the existing custody lock; publication already requires the exact
+verified resource result. A new main revision can therefore defer a successor
+rather than overtake its predecessor. The root observes main every 15 minutes
+until an authorized Barons-Mariani push ingress is qualified; downstream
+fallback checks are hourly. No webhook enrollment, new queue, scheduler,
+service or authority is introduced by this change.
+
+A new result at the same revision with a different verified resource tree
+can also wake publication. Multiple source observations may coalesce into
+one latest-state convergence. The fallback covers missing or invalid derived
+receipts; it is not replay of every historical commit.

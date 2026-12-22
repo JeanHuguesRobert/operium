@@ -150,3 +150,50 @@ test("a wake arriving during convergence is not settled by the older observation
   assert.equal(settled().length,2);assert.equal(settled()[1].through_seq,2);
  }finally{db.close();rmSync(dir,{recursive:true,force:true});}
 });
+
+test("verified convergence forwards atomically, deduplicates results and retries pending work",async()=>{
+ const dir=mkdtempSync(join(tmpdir(),"ona-chain-")),script=join(dir,"fixture.mjs");
+ const {db}=openNodeMemoryDb({dbPath:join(dir,"test.sqlite")});
+ try{
+  writeFileSync(script,"export async function runScheduledHeartbeat({fetch}) {return fetch();}");
+  const ids=["convergence:preview","convergence:build","convergence:publication"];
+  const jobs=ids.map((job_id,i)=>({job_id,kind:"script",interval_ms:3600000,enabled:true,
+    config:{script,settle_wakes:true,forward_to:i<2?[ids[i+1]]:[]}}));
+  syncScheduledJobs(db,jobs);
+  db.prepare("UPDATE scheduled_jobs SET next_run_at=?").run(new Date(Date.now()+3600000).toISOString());
+  const scheduler=createJobScheduler({db,config:{env:{}}});
+  const wake=(jobId,ref)=>wakeScheduledJob(db,{jobId,observationRef:ref});
+  const row=id=>listScheduledJobs(db).find(r=>r.job_id===id);
+  const a="a".repeat(40),b="b".repeat(40);
+  const success=rev=>({ok:true,detail:{ok:true,state:"current",desired:rev,active:rev}});
+  const pending=id=>db.prepare(`SELECT count(*) n FROM cop_events
+    WHERE kind='ona.job.wake.v1' AND json_extract(envelope_json,'$.payload.job_id')=?`).get(id).n;
+  wake(ids[0],"source:1");
+  db.exec(`CREATE TRIGGER fixture_fail_forward BEFORE INSERT ON cop_events
+    WHEN NEW.kind='ona.job.wake.v1' AND json_extract(NEW.envelope_json,'$.payload.job_id')='convergence:build'
+    BEGIN SELECT RAISE(ABORT,'fixture forward failure'); END`);
+  await assert.rejects(scheduler.runDueJobs({fetch:async()=>success(a)}),/fixture forward failure/);
+  assert.equal(row(ids[0]).run_count,0);
+  assert.equal(pending(ids[1]),0);
+  assert.equal(db.prepare("SELECT count(*) n FROM cop_events WHERE kind='ona.job.wake.settled.v1'").get().n,0);
+  db.exec("DROP TRIGGER fixture_fail_forward");
+  await scheduler.runDueJobs({fetch:async()=>success(a)});
+  assert.equal(pending(ids[1]),1);
+  await scheduler.runDueJobs({fetch:async()=>({ok:true,detail:{ok:true,state:"deferred_resources"}})});
+  assert.equal(pending(ids[2]),0);
+  assert.ok(Date.parse(row(ids[1]).next_run_at)<=Date.now()+61000);
+  db.prepare("UPDATE scheduled_jobs SET next_run_at=? WHERE job_id=?").run(new Date(Date.now()-1000).toISOString(),ids[1]);
+  await scheduler.runDueJobs({fetch:async()=>success(a)});
+  assert.equal(pending(ids[2]),1);
+  await scheduler.runDueJobs({fetch:async()=>success(a)});
+  assert.equal(db.prepare("SELECT count(*) n FROM cop_events WHERE kind='ona.job.wake.settled.v1'").get().n,3);
+  wake(ids[0],"source:duplicate-observation");
+  await scheduler.runDueJobs({fetch:async()=>success(a)});
+  assert.equal(pending(ids[1]),1);
+  wake(ids[0],"source:new-revision");
+  await scheduler.runDueJobs({fetch:async()=>success(b)});
+  assert.equal(pending(ids[1]),2);
+  await scheduler.runDueJobs({fetch:async()=>success(b)});
+  assert.equal(pending(ids[2]),2);
+ }finally{db.close();rmSync(dir,{recursive:true,force:true});}
+});

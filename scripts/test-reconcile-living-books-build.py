@@ -45,6 +45,20 @@ class Recovery(unittest.TestCase):
                 m.fcntl.flock(lock, m.fcntl.LOCK_EX | m.fcntl.LOCK_NB)
                 self.assertEqual(m.reconcile(root, root / "no-repos")["detail"]["state"],
                                  "deferred_busy")
+    def test_preview_predecessor_requires_exact_committed_revision(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            rev = "a"*40
+            self.assertFalse(m.preview_current(root, rev))
+            path = root / "preview-latest.json"
+            r = {"schema": "living-books.preview-build/v1", "outcome": "BUILD_VERIFIED",
+                 "active": rev, "desired": rev, "publication": "committed_projection_verified",
+                 "files": {"preview": {"sha256": "b"*64}}}
+            path.write_text(json.dumps(r))
+            self.assertTrue(m.preview_current(root, rev))
+            self.assertFalse(m.preview_current(root, "c"*40))
+            path.write_text(json.dumps({**r, "publication": "not_attempted"}))
+            self.assertFalse(m.preview_current(root, rev))
     def test_incomplete_candidate_not_accepted(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)

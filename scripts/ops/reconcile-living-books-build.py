@@ -139,6 +139,22 @@ def resource_gate(root):
     return available >= 512 * 1024**2 and shutil.disk_usage(root).free >= 1024**3
 
 
+def preview_current(root, revision):
+    """The predecessor's committed Git observation, held under the same lock."""
+    try:
+        path = root / "preview-latest.json"
+        if path.is_symlink() or not path.is_file():
+            return False
+        r = json.loads(path.read_text())
+        return (r.get("schema") == "living-books.preview-build/v1"
+                and r.get("outcome") == "BUILD_VERIFIED"
+                and r.get("active") == revision == r.get("desired")
+                and r.get("publication") == "committed_projection_verified"
+                and isinstance(r.get("files"), dict) and bool(r["files"]))
+    except (OSError, ValueError, TypeError, AttributeError):
+        return False
+
+
 def reconcile(root=ROOT, repos_root=REPOS):
     root.mkdir(mode=0o700, exist_ok=True)
     directory(root)
@@ -161,6 +177,10 @@ def reconcile(root=ROOT, repos_root=REPOS):
             git(repo, "fetch", "--no-tags", "origin", "main")
         if git(repo, "rev-parse", "origin/main") != desired:
             return observation("deferred_source_advanced", desired=desired)
+        # A fallback invocation must not overtake the preview projection:
+        # it may itself advance main with a derived commit.
+        if not preview_current(root, desired):
+            return observation("deferred_previews", desired=desired)
         workflow = git(repo, "show", desired + ":.github/workflows/living-books-resources.yml")
         pins = re.findall(r"repository: JeanHuguesRobert/cogentia\s+ref: ([a-f0-9]{40})\b", workflow)
         if len(pins) != 1:
