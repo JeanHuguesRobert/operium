@@ -1,0 +1,14 @@
+[Unit]
+Description=Regenerate qualified public Cogentia Views Store projections
+Wants=network-online.target
+After=network-online.target views-store.service
+
+[Service]
+Type=oneshot
+User=ubuntu
+WorkingDirectory=/srv/cogentia/repos/cogentia
+Environment=COGENTIA_REGISTRY=/srv/cogentia/repos/JeanHuguesRobert/.cogentia.json
+Environment=COGENTIA_DATA_DIR=/var/lib/cogentia
+Environment=VIEWS_DIR=/srv/views
+ExecStart=/usr/local/bin/node scripts/cogentia.js --json publish push all
+TimeoutStartSec=180
