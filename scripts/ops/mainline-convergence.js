@@ -244,7 +244,12 @@ export function livingPreparationRequired(paths){
 // Changes to manifests, compiler configuration or any other build input
 // still require their own package-manager qualification.
 export function livingPreparationKind(name,paths){
- const required=paths.filter(p=>livingPreparationRequired([p]));
+ // The public standalone console has its own npm graph and static
+ // build. Neither MCP, Consent nor ONA loads these two manifests.
+ // Its dependency preparation belongs to the console, not this worker.
+ const independentConsole=name==='operium'?
+  new Set(['apps/console/package.json','apps/console/package-lock.json']):new Set();
+ const required=paths.filter(p=>!independentConsole.has(p)&&livingPreparationRequired([p]));
  if(!required.length)return 'none';
  return name==='inseme'&&required.every(p=>
   /^packages\/cop-core\/(?:src|bin|test)\//.test(p)&&

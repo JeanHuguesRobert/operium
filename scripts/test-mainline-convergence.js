@@ -187,6 +187,13 @@ test('COP source changes use existing build; changed dependency locks remain blo
  assert.equal(livingPreparationKind('operium',['packages/cop-core/src/index.ts']),'unsupported');
  assert.equal(livingPreparationKind('inseme',['docs/cop-persistence-source-vs-projection.md']),'none');
 });
+test('standalone console manifests do not require service dependency preparation',()=>{
+ const consolePaths=['apps/console/package.json','apps/console/package-lock.json'];
+ assert.equal(livingPreparationKind('operium',consolePaths),'none');
+ assert.equal(livingPreparationKind('operium',[...consolePaths,'package-lock.json']),'unsupported');
+ assert.equal(livingPreparationKind('operium',['apps/other/package.json']),'unsupported');
+ assert.equal(livingPreparationKind('cogentia',consolePaths),'unsupported');
+});
 test('rebuild qualified derived resource after synchronization and before restart',()=>{
  const f=livingFixture();
  f.adapter.preparationKind=name=>name==='inseme'?'cop_core_build':'none';
@@ -223,4 +230,16 @@ test('JHN frontend target is enrolled only on its declared node',()=>{
 test('JHN publication Python contract and interruption recovery', {skip:process.platform!=='linux'},()=>{
  const r=spawnSync('/usr/bin/python3',['-B',new URL('./ops/test-publish-jhn-frontend.py',import.meta.url).pathname],{encoding:'utf8'});
  assert.equal(r.status,0,r.stdout+r.stderr);
+});
+
+test("catalogue declares an acyclic, node-local convergence forwarding graph",()=>{
+ const target=(id,forward_to=[])=>({id,enabled:true,script:"operium/scripts/ops/fixture.mjs",forward_to});
+ const jobs=targets=>resolveNodeJobs({catalogueNode:{hostname:"fixture",mainline_convergence:{enabled:true,targets}},hostname:"fixture",env:{}});
+ const out=jobs([target("preview",["build"]),target("build",["publish"]),target("publish"),target("independent")]);
+ assert.deepEqual(out[0].config.forward_to,["convergence:build"]);
+ assert.deepEqual(out[1].config.forward_to,["convergence:publish"]);
+ assert.equal(out[2].config.settle_wakes,true);
+ assert.equal(out[3].config.settle_wakes,undefined);
+ assert.throws(()=>jobs([target("preview",["missing"])]),/invalid_convergence_forward_target/);
+ assert.throws(()=>jobs([target("preview",["build"]),target("build",["preview"])]),/cyclic_convergence_forward_targets/);
 });
