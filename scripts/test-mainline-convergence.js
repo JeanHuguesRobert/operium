@@ -178,7 +178,7 @@ test('independent WIP does not block current execution inputs, but still prevent
  assert.deepEqual(livingSourcePlan(local,desired,startup).blocked,['inseme']);
 });
 
-import {livingPreparationKind} from './ops/mainline-convergence.js';
+import {livingPreparationKind,verifyPreparedPnpmLock} from './ops/mainline-convergence.js';
 test('COP source changes use existing build; changed dependency locks remain blocked',()=>{
  assert.equal(livingPreparationKind('inseme',['packages/cop-core/src/cop-event-artifacts.js','packages/cop-core/bin/artifact-store.js']),'cop_core_build');
  assert.equal(livingPreparationKind('inseme',['packages/cop-core/src/index.ts','pnpm-lock.yaml']),'unsupported');
@@ -193,6 +193,30 @@ test('standalone console manifests do not require service dependency preparation
  assert.equal(livingPreparationKind('operium',[...consolePaths,'package-lock.json']),'unsupported');
  assert.equal(livingPreparationKind('operium',['apps/other/package.json']),'unsupported');
  assert.equal(livingPreparationKind('cogentia',consolePaths),'unsupported');
+});
+test('root pnpm lock-only update requires proof of a prepared installation',()=>{
+ assert.equal(livingPreparationKind('cogentia',['pnpm-lock.yaml']),'pnpm_prepared');
+ assert.equal(livingPreparationKind('cogentia',['pnpm-lock.yaml','package.json']),'unsupported');
+ assert.equal(livingPreparationKind('cogentia',['apps/other/pnpm-lock.yaml']),'unsupported');
+ const graph='importers: {".": {}}\npackages: {"semver@7.8.6": {}}\nsnapshots: {"semver@7.8.6": {}}\n';
+ const manager='importers: {".": {packageManagerDependencies: {pnpm: {version: "12.26.0", specifier: "12.26.0"}}}}\n';
+ const source=manager+'---\n'+graph;
+ assert.equal(verifyPreparedPnpmLock(source,graph,'12.26.0'),1);
+ assert.throws(()=>verifyPreparedPnpmLock(source,graph.replaceAll('7.8.6','7.8.5'),'12.26.0'),/not_qualified/);
+ assert.throws(()=>verifyPreparedPnpmLock(source,graph,'12.26.1'),/not_qualified/);
+ assert.throws(()=>verifyPreparedPnpmLock(source,source,'12.26.0'),/not_qualified/);
+ const f=livingFixture();
+ f.adapter.preparationKind=name=>name==='cogentia'?'pnpm_prepared':'none';
+ const blocked=reconcileLivingMcp(f.adapter);
+ assert.equal(blocked.state,'dependency_preparation_required');
+ assert.deepEqual(f.calls,[]);
+ const g=livingFixture(),observe=g.adapter.observe;
+ g.adapter.observe=()=>({...observe(),cogentia:{...observe().cogentia,revision:b}});
+ g.adapter.preparationKind=name=>name==='cogentia'?'pnpm_prepared':'none';
+ g.adapter.prepare=(name,source,kind)=>{assert.equal(name,'cogentia');g.calls.push('prepare');return {ok:true,source,kind}};
+ const done=reconcileLivingMcp(g.adapter);
+ assert.equal(done.ok,true);
+ assert.ok(g.calls.indexOf('prepare')<g.calls.indexOf('restart'));
 });
 test('rebuild qualified derived resource after synchronization and before restart',()=>{
  const f=livingFixture();

@@ -1,6 +1,6 @@
 // Super Agile pilot: fixed owner-delegated MCP service, no new authority.
 import {execFile,execFileSync} from 'node:child_process';
-import {promisify} from 'node:util';
+import {promisify,isDeepStrictEqual} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {pathToFileURL} from 'node:url';
 import {lstatSync,existsSync,readFileSync,realpathSync,mkdirSync,symlinkSync,writeFileSync,renameSync,mkdtempSync,rmSync,readdirSync,copyFileSync,openSync,closeSync,fstatSync,statSync,constants} from 'node:fs';
@@ -251,10 +251,54 @@ export function livingPreparationKind(name,paths){
   new Set(['apps/console/package.json','apps/console/package-lock.json']):new Set();
  const required=paths.filter(p=>!independentConsole.has(p)&&livingPreparationRequired([p]));
  if(!required.length)return 'none';
+ // A root lock-only update may be qualified against an already prepared
+ // canonical installation. This is not permission to install packages.
+ if(name==='cogentia'&&required.every(p=>p==='pnpm-lock.yaml'))return 'pnpm_prepared';
  return name==='inseme'&&required.every(p=>
   /^packages\/cop-core\/(?:src|bin|test)\//.test(p)&&
   !/(^|\/)(package\.json|[^/]*lock\.(json|yaml|yml)|deno\.lock|pnpm-workspace\.yaml|\.npmrc|\.pnpmfile\.cjs|tsconfig[^/]*\.json)$/.test(p))
   ?'cop_core_build':'unsupported';
+}
+export function verifyPreparedPnpmLock(canonical,installed,version){
+ const parse=text=>parseAllDocuments(text).map(d=>{
+  if(d.errors.length)throw Error('pnpm_lock_invalid');
+  return d.toJS();
+ });
+ const source=parse(canonical),actual=parse(installed);
+ // pnpm 12 separates its package-manager graph from the workspace
+ // graph. The installed virtual-store lock contains only the latter.
+ const manager=source[0]?.importers?.['.']?.packageManagerDependencies?.pnpm;
+ const graph=source[1];
+ if(source.length!==2||actual.length!==1||!manager||
+    manager.version!==version||manager.specifier!==version||
+    !graph?.importers?.['.']||!graph.packages||!graph.snapshots||
+    !isDeepStrictEqual(graph,actual[0]))throw Error('pnpm_installed_lock_not_qualified');
+ return Object.keys(graph.packages).length;
+}
+function prepareInstalledPnpm(expected,observe,desired){
+ const root=canonicalMcp;
+ const check=()=>{
+  const s=observe().cogentia;
+  if(s?.revision!==expected||s.branch!=='main'||s.execution_dirty!==false||desired().cogentia!==expected)
+   throw Error('pnpm_source_advanced');
+ };
+ check();
+ const version=run('pnpm',['--version'],{cwd:root});
+ const manifest=JSON.parse(readFileSync(path.join(root,'package.json'),'utf8'));
+ if(manifest.packageManager!=='pnpm@'+version)throw Error('pnpm_manager_not_qualified');
+ const source=path.join(root,'pnpm-lock.yaml'),installed=path.join(root,'node_modules/.pnpm/lock.yaml');
+ const observeLocks=()=>[source,installed].map(p=>{
+  if(realpathSync(p)!==p||!lstatSync(p).isFile())throw Error('pnpm_unexpected_lock_path');
+  return readFileSync(p,'utf8');
+ });
+ const before=observeLocks();
+ const packages=verifyPreparedPnpmLock(...before,version);
+ const output=run('pnpm',['install','--frozen-lockfile','--offline','--ignore-scripts','--dry-run'],{cwd:root,timeout:60000});
+ if(!output.includes('a real install would make no changes')||!output.includes('Lockfile passes supply-chain policies'))
+  throw Error('pnpm_installation_not_qualified');
+ if(!isDeepStrictEqual(before,observeLocks()))throw Error('pnpm_lock_advanced');
+ check();
+ return {kind:'pnpm_prepared',source:expected,package_manager:version,packages,ok:true};
 }
 function generatedFiles(root){
  if(!existsSync(root))return [];
@@ -317,7 +361,10 @@ export function reconcileLivingMcp(a,key='mcp'){
  // Check dependency-affecting changes before advancing any checkout.
  const preparation=(name,from,to)=>a.preparationKind?a.preparationKind(name,from,to):
   a.needsPreparation(name,from,to)?'unsupported':'none';
- const need=plan.changed.filter(name=>preparation(name,h.source_at_startup[name].revision,desired[name])==='unsupported');
+ const need=plan.changed.filter(name=>{
+  const kind=preparation(name,h.source_at_startup[name].revision,desired[name]);
+  return kind==='unsupported'||(kind==='pnpm_prepared'&&plan.sync.includes(name));
+ });
  if(need.length)return finish('dependency_preparation_required',false,{blocked:need});
  for(const name of plan.sync){
   const result=a.sync(name,desired[name]);
@@ -357,7 +404,7 @@ async function livingAdapters(target=livingTargets.mcp){
  const {syncExistingRepo}=await import(pathToFileURL(path.join(canonicalMcp,'scripts/ops/git-sync-clean-repos.js')).href);
  return {observe:()=>observeMcpSources(canonicalMcp),desired:livingDesired,inspect:()=>inspectLivingUnit(target),health:()=>livingHealth(target),
   sync:(name,expected)=>syncExistingRepo(path.join(repos,name),{apply:true,beforeMerge:({initial,remote})=>
-   remote===expected&&livingPreparationKind(name,run('git',['-C',path.join(repos,name),'diff','--name-only','-z','--no-renames',initial,remote]).split('\0').filter(Boolean))!=='unsupported'}),
+   remote===expected&&['none','cop_core_build'].includes(livingPreparationKind(name,run('git',['-C',path.join(repos,name),'diff','--name-only','-z','--no-renames',initial,remote]).split('\0').filter(Boolean)))}),
   preparationKind:(name,from,to)=>{
    if(from===to)return 'none';
    // Remote observation may precede the local fetch. Fetch only Git objects,
@@ -367,6 +414,8 @@ async function livingAdapters(target=livingTargets.mcp){
    return livingPreparationKind(name,run('git',['-C',path.join(repos,name),'diff','--name-only','-z','--no-renames',from,to]).split('\0').filter(Boolean));
   },
   prepare:(name,expected,kind)=>{
+   if(name==='cogentia'&&kind==='pnpm_prepared')
+    return prepareInstalledPnpm(expected,()=>observeMcpSources(canonicalMcp),livingDesired);
    if(name!=='inseme'||kind!=='cop_core_build')throw Error('unsupported_dependency_preparation');
    return prepareCopCore(expected,()=>observeMcpSources(canonicalMcp),livingDesired);
   },
