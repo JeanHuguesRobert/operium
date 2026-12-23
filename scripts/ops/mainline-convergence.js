@@ -275,11 +275,11 @@ export function verifyPreparedPnpmLock(canonical,installed,version){
     !isDeepStrictEqual(graph,actual[0]))throw Error('pnpm_installed_lock_not_qualified');
  return Object.keys(graph.packages).length;
 }
-function prepareInstalledPnpm(expected,observe,desired){
- const root=canonicalMcp;
+function prepareInstalledPnpm(expected,observe,desired,name='cogentia'){
+ const root=path.join(repos,name);
  const check=()=>{
-  const s=observe().cogentia;
-  if(s?.revision!==expected||s.branch!=='main'||s.execution_dirty!==false||desired().cogentia!==expected)
+  const s=observe()[name];
+  if(s?.revision!==expected||s.branch!==livingBranches[name]||s.execution_dirty!==false||desired()[name]!==expected)
    throw Error('pnpm_source_advanced');
  };
  check();
@@ -299,6 +299,35 @@ function prepareInstalledPnpm(expected,observe,desired){
  if(!isDeepStrictEqual(before,observeLocks()))throw Error('pnpm_lock_advanced');
  check();
  return {kind:'pnpm_prepared',source:expected,package_manager:version,packages,ok:true};
+}
+// When prior startup identity is missing, qualify the current dependency
+// baseline from installed evidence rather than inventing a historical diff.
+// This read-only npm check is deliberately limited to the runtime roots.
+export function verifyPreparedNpmLock(manifest,source,installed,versionAt){
+ const l=source?.packages,a=installed?.packages;
+ if(!l?.['']||!a||!Object.keys(a).length||typeof versionAt!=='function')throw Error('npm_lock_not_qualified');
+ for(const field of ['dependencies','devDependencies','optionalDependencies','peerDependencies'])
+  if(!isDeepStrictEqual(manifest[field]||{},l[''][field]||{}))throw Error('npm_manifest_lock_mismatch');
+ for(const [name,entry] of Object.entries(a)){
+  const expected=l[name];
+  if(!/^node_modules\/(?:@[^/]+\/)?[^/]+(?:\/node_modules\/(?:@[^/]+\/)?[^/]+)*$/.test(name)||
+     !expected||typeof entry.version!=='string'||entry.link||expected.link||
+     ['version','integrity','resolved'].some(k=>entry[k]!==expected[k])||versionAt(name)!==entry.version)
+   throw Error('npm_installed_lock_not_qualified');
+ }
+ return Object.keys(a).length;
+}
+function qualifyInstalledNpm(root){
+ const paths=['package.json','package-lock.json','node_modules/.package-lock.json'].map(f=>path.join(root,f));
+ const observe=()=>paths.map(p=>{if(realpathSync(p)!==p||!lstatSync(p).isFile())throw Error('npm_unexpected_lock_path');return readFileSync(p,'utf8');});
+ const before=observe();const packages=verifyPreparedNpmLock(...before.map(JSON.parse),name=>{
+  const p=path.join(root,name,'package.json');
+  if(realpathSync(p)!==p||!lstatSync(p).isFile())throw Error('npm_unexpected_package_path');
+  return JSON.parse(readFileSync(p,'utf8')).version;
+ });
+ const tree=JSON.parse(run('npm',['ls','--all','--omit=dev','--json'],{cwd:root,timeout:30000}));
+ if(tree.error||tree.problems?.length||!isDeepStrictEqual(before,observe()))throw Error('npm_installation_not_qualified');
+ return packages;
 }
 function generatedFiles(root){
  if(!existsSync(root))return [];
@@ -347,7 +376,7 @@ function inspectLivingUnit(target=livingTargets.mcp){
 function livingDesired(){return Object.fromEntries(Object.entries(livingBranches).map(([name,branch])=>[name,remoteHead(name,branch)]));}
 function livingHealth(target=livingTargets.mcp){try{return JSON.parse(run('curl',['-fsS','--max-time','5','http://127.0.0.1:'+target.port+'/health']));}catch{return null;}}
 const livingUnitValid=(u,target)=>u?.WorkingDirectory===target.root&&u.ActiveState==='active'&&/^[1-9][0-9]*$/.test(u.MainPID||'');
-export function reconcileLivingMcp(a,key='mcp'){
+export function reconcileLivingMcp(a,key='mcp',{recoverUnknownStartup=false}={}){
  const target=livingTargets[key];if(!target)throw Error('unknown_living_service');
  let local=a.observe(),desired=a.desired(),h=a.health();
  const detail=()=>({runtime_mode:'living_code',desired:desired[target.repo],installed_revision:local[target.repo]?.revision??null,
@@ -357,7 +386,21 @@ export function reconcileLivingMcp(a,key='mcp'){
  if(!livingUnitValid(before,target))return finish('observation_failed',false,{error:'canonical_unit_not_active'});
  let plan=livingSourcePlan(local,desired,h?.source_at_startup);
  if(plan.blocked.length)return finish('source_sync_blocked',false,{blocked:plan.blocked});
- if(!plan.startupKnown)return finish('startup_observation_required',false);
+ const recovering=!plan.startupKnown;
+ const prepared=[];
+ if(recovering){
+  // Deliberate one-shot recovery, not an unattended restart loop. The
+  // previous process remains historically unknown. No source sync or
+  // unqualified dependency changes are performed in this recovery mode.
+  if(!recoverUnknownStartup||key!=='mcp'||typeof a.qualifyBaseline!=='function')
+   return finish('startup_observation_required',false);
+  if(plan.sync.length||!target.healthy(h))return finish('startup_recovery_source_not_ready',false);
+  try{
+   const proof=a.qualifyBaseline(desired);
+   if(proof?.ok!==true||!isDeepStrictEqual(proof.revisions,desired))throw Error('baseline_not_qualified');
+   prepared.push(proof);
+  }catch(e){return finish('dependency_preparation_required',false,{error:String(e.message).split('\n')[0].slice(0,200)});}
+ }else{
  // Check dependency-affecting changes before advancing any checkout.
  const preparation=(name,from,to)=>a.preparationKind?a.preparationKind(name,from,to):
   a.needsPreparation(name,from,to)?'unsupported':'none';
@@ -377,13 +420,13 @@ export function reconcileLivingMcp(a,key='mcp'){
  const pending=plan.changed.map(name=>({name,kind:preparation(name,h.source_at_startup[name].revision,desired[name])}));
  const unsupported=pending.filter(p=>p.kind==='unsupported').map(p=>p.name);
  if(unsupported.length)return finish('dependency_preparation_required',false,{blocked:unsupported});
- const prepared=[];
  for(const p of pending.filter(p=>p.kind!=='none')){
   try{
    const proof=a.prepare(p.name,desired[p.name],p.kind);
    if(proof?.ok!==true||proof.source!==desired[p.name]||proof.kind!==p.kind)throw Error('dependency_preparation_not_verified');
    prepared.push(proof);
   }catch(e){return finish('dependency_preparation_required',false,{blocked:[p.name],error:String(e.message).split('\n')[0].slice(0,200)});}
+ }
  }
  a.preflight();
  // Recheck after the preflight; concurrent changes must not be reported
@@ -397,7 +440,7 @@ export function reconcileLivingMcp(a,key='mcp'){
  const observed=a.inspect();
  plan=livingMcpDecision({local,desired,startup:h?.source_at_startup,healthy:target.healthy(h)});
  const ok=receipt.ok===true&&receipt.new_pid===observed.MainPID&&observed.MainPID!==before.MainPID&&livingUnitValid(observed,target)&&plan.state==='current';
- return finish(ok?'verified':receipt.ok===true?'observation_failed':receipt.state||'observation_failed',ok,{receipt:receipt.request_id??null,error:receipt.error??null,...(prepared.length?{preparation:prepared}:{})});
+ return finish(ok?'verified':receipt.ok===true?'observation_failed':receipt.state||'observation_failed',ok,{...(recovering?{previous_startup:'unknown',startup_recovery:true}:{}),receipt:receipt.request_id??null,error:receipt.error??null,...(prepared.length?{preparation:prepared}:{})});
 }
 async function livingAdapters(target=livingTargets.mcp){
  const {observeMcpSources}=await import(pathToFileURL(path.join(canonicalMcp,'scripts/lib/mcp-source-observation.js')).href);
@@ -419,6 +462,15 @@ async function livingAdapters(target=livingTargets.mcp){
    if(name!=='inseme'||kind!=='cop_core_build')throw Error('unsupported_dependency_preparation');
    return prepareCopCore(expected,()=>observeMcpSources(canonicalMcp),livingDesired);
   },
+  qualifyBaseline:expected=>{
+   const check=()=>{const local=observeMcpSources(canonicalMcp),desired=livingDesired(),p=livingSourcePlan(local,desired);
+    if(p.blocked.length||p.sync.length||!isDeepStrictEqual(expected,desired))throw Error('baseline_source_advanced');};
+   check();
+   const pnpm=['cogentia','inseme'].map(name=>prepareInstalledPnpm(expected[name],()=>observeMcpSources(canonicalMcp),livingDesired,name));
+   const npm=['Inox','operium','cogentia/deploy/mcp-events-runtime'].map(name=>({name,packages:qualifyInstalledNpm(path.join(repos,name))}));
+   const core=prepareCopCore(expected.inseme,()=>observeMcpSources(canonicalMcp),livingDesired);
+   check();return {ok:true,kind:'current_baseline',revisions:expected,pnpm,npm,core};
+  },
   preflight:()=>{
    if(target.repo==='operium'){
     run(process.execPath,['--test','scripts/test-mainline-convergence.js','scripts/test-convergence-view.js'],{cwd:target.root,timeout:60000});
@@ -432,12 +484,13 @@ async function livingAdapters(target=livingTargets.mcp){
    catch(e){try{return JSON.parse(String(e.stdout||''));}catch{throw Error('restart_outcome_unknown: '+request_id);}}
   }};
 }
-export async function reconcileMcp(){
+export async function reconcileMcp({recoverUnknownStartup=false}={}){
  const unit=inspectLivingUnit();
  if(unit.WorkingDirectory===canonicalMcp){
   const adapter=await livingAdapters();
-  return withReleaseLifecycleLock(()=>reconcileLivingMcp(adapter));
+  return withReleaseLifecycleLock(()=>reconcileLivingMcp(adapter,'mcp',{recoverUnknownStartup}));
  }
+ if(recoverUnknownStartup)return {ok:false,state:'startup_recovery_requires_canonical_unit'};
  return withReleaseLifecycleLock(reconcileMcpLocked);
 }
 function reconcileMcpLocked(){
@@ -599,6 +652,9 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  const args=process.argv.slice(2);
  if(args.length===1&&args[0]==='--deploy-ona'){
   try{const r=await reconcileOna();console.log(JSON.stringify(r));process.exitCode=r.ok?0:1;}
+  catch(e){console.error(JSON.stringify({ok:false,error:String(e.message).split('\n')[0]}));process.exitCode=1;}
+ }else if(args.length===1&&args[0]==='--recover-living-mcp'){
+  try{const r=await reconcileMcp({recoverUnknownStartup:true});console.log(JSON.stringify(r));process.exitCode=r.ok?0:1;}
   catch(e){console.error(JSON.stringify({ok:false,error:String(e.message).split('\n')[0]}));process.exitCode=1;}
  }else if(args.length===1&&args[0]==='--check-living-code'){
   try{

@@ -267,3 +267,38 @@ test("catalogue declares an acyclic, node-local convergence forwarding graph",()
  assert.throws(()=>jobs([target("preview",["missing"])]),/invalid_convergence_forward_target/);
  assert.throws(()=>jobs([target("preview",["build"]),target("build",["preview"])]),/cyclic_convergence_forward_targets/);
 });
+
+test('unknown startup: one explicit baseline recovery establishes a new observed identity',()=>{
+ const f=livingFixture({unknown:true,already:true});
+ f.adapter.qualifyBaseline=revisions=>{f.calls.push('baseline');return {ok:true,revisions,kind:'current_baseline'}};
+ assert.equal(reconcileLivingMcp(f.adapter).state,'startup_observation_required');
+ assert.deepEqual(f.calls,[]);
+ const result=reconcileLivingMcp(f.adapter,'mcp',{recoverUnknownStartup:true});
+ assert.equal(result.ok,true);assert.equal(result.previous_startup,'unknown');assert.equal(result.active,b);
+ assert.deepEqual(f.calls,['baseline','preflight','restart']);
+ assert.equal(reconcileLivingMcp(f.adapter,'mcp',{recoverUnknownStartup:true}).state,'current');
+ assert.deepEqual(f.calls,['baseline','preflight','restart']);
+});
+test('unknown startup refuses unsynchronized, unqualified, concurrent or unobserved recovery',()=>{
+ const recovery={recoverUnknownStartup:true};
+ for(const [options,qualify,state] of [
+  [{unknown:true},()=>{throw Error('must not qualify')},'startup_recovery_source_not_ready'],
+  [{unknown:true,already:true},()=>({ok:true,revisions:vector(a)}),'dependency_preparation_required'],
+  [{unknown:true,already:true,advance:true},revisions=>({ok:true,revisions}),'source_advanced'],
+  [{unknown:true,already:true,badReceipt:true},revisions=>({ok:true,revisions}),'observation_failed']
+ ]){const f=livingFixture(options);f.adapter.qualifyBaseline=qualify;
+  const r=reconcileLivingMcp(f.adapter,'mcp',recovery);assert.equal(r.state,state);assert.equal(r.ok,false);
+  if(state!=='observation_failed')assert(!f.calls.includes('restart'));
+ }
+});
+import {verifyPreparedNpmLock} from './ops/mainline-convergence.js';
+test('npm baseline compares installed lock and actual package version with published manifest',()=>{
+ const manifest={dependencies:{fixture:'1.0.0'}};
+ const entry={version:'1.0.0',integrity:'fixture',resolved:'https://example.invalid/fixture.tgz'};
+ const source={packages:{'':manifest,'node_modules/fixture':entry}};
+ const installed={packages:{'node_modules/fixture':entry}};
+ assert.equal(verifyPreparedNpmLock(manifest,source,installed,()=>entry.version),1);
+ assert.throws(()=>verifyPreparedNpmLock(manifest,source,installed,()=>'2.0.0'),/not_qualified/);
+ assert.throws(()=>verifyPreparedNpmLock({dependencies:{}},source,installed,()=>entry.version),/manifest_lock_mismatch/);
+ assert.throws(()=>verifyPreparedNpmLock(manifest,source,{packages:{'node_modules/fixture':{...entry,integrity:'wrong'}}},()=>entry.version),/not_qualified/);
+});
