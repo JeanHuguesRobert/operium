@@ -71,6 +71,7 @@ GATEWAY
 # Reuse the qualified ONA environment and existing cooperative restart semantics.
 sed 's@^exec node scripts/ops/run-ona-supervised.js .*@exec node scripts/ops/run-ona-supervised.js 2>\&1@' \
   "$boot/operium-node-agent" > "$stage/operium-node-agent/run"
+# Initial bootstrap; subsequently install termux-boot-services.sh for journaled startup.
 cat > "$stage/00-operium-services" <<'BOOT'
 #!/data/data/com.termux/files/usr/bin/sh
 export SVDIR="$PREFIX/var/service" LOGDIR="$PREFIX/var/log"
