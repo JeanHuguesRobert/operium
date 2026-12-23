@@ -37,6 +37,20 @@ else
   event 'supervisor=start_via_native_hook'
   . "$hook"
 fi
+# The current Android Tailscale client exposes an explicit CONNECT_VPN
+# action. Request connection once on Boot; never toggle or disconnect.
+# A successful activity dispatch is not proof of VPN connectivity.
+if [ "$invocation" = boot-entry ]; then
+  event 'tailscale_connect=requesting'
+  if timeout 10 "$PREFIX/bin/am" start -a com.tailscale.ipn.CONNECT_VPN -p com.tailscale.ipn; then
+    event 'tailscale_connect=request_accepted connectivity=unverified'
+  else
+    rc=$?
+    event "tailscale_connect=request_failed exit=$rc"
+  fi
+else
+  event 'tailscale_connect=skipped_manual_check'
+fi
 # A runit process is not proof of readiness. Keep observing both service
 # state and listeners during the same bounded startup window.
 deadline=$(($(date +%s)+60))
