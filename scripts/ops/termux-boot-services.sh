@@ -37,27 +37,37 @@ else
   event 'supervisor=start_via_native_hook'
   . "$hook"
 fi
-# Do not start a second supervisor or override an intentionally disabled service.
-i=0
-while [ "$i" -lt 20 ]; do
+# A runit process is not proof of readiness. Keep observing both service
+# state and listeners during the same bounded startup window.
+deadline=$(($(date +%s)+60))
+previous=''
+while :; do
   ready=1
   supervisor_present || ready=0
+  service_states=''
   for name in sshd agent-gateway operium-node-agent; do
     state="$(sv status "$SVDIR/$name" 2>&1)" || ready=0
     case "$state" in run:*) ;; *) ready=0 ;; esac
+    service_states="$service_states $name:$state"
   done
-  if [ "$ready" -eq 1 ]; then break; fi
-  i=$((i+1))
+  gateway="$(curl -sS --max-time 2 -o /dev/null -w '%{http_code}' 'http://127.0.0.1:8793/health?quick=1' 2>/dev/null)" || gateway=000
+  ona="$(curl -sS --max-time 2 -o /dev/null -w '%{http_code}' 'http://127.0.0.1:8794/health' 2>/dev/null)" || ona=000
+  case "$gateway" in 200|401) ;; *) ready=0 ;; esac
+  [ "$ona" = 200 ] || ready=0
+  observation="gateway=$gateway ona=$ona ready=$ready"
+  if [ "$observation" != "$previous" ]; then
+    event "observation $observation"
+    previous="$observation"
+  fi
+  [ "$ready" -eq 1 ] && break
+  [ "$(date +%s)" -ge "$deadline" ] && break
   sleep 1
 done
 for name in sshd agent-gateway operium-node-agent; do
   event "service=$name $(sv status "$SVDIR/$name" 2>&1)"
 done
-# Independent listener evidence, not an authenticated Gateway health claim.
-for port in 8793 8794; do
-  status="$(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/health" 2>/dev/null)" || status=000
-  event "listener=$port http_status=$status"
-  case "$port:$status" in 8793:200|8793:401|8794:200) ;; *) ready=0 ;; esac
-done
+# HTTP 401 on Gateway proves its listener, not authenticated health.
+event "listener=8793 http_status=$gateway"
+event "listener=8794 http_status=$ona"
 event "complete ready=$ready"
 [ "$ready" -eq 1 ]
