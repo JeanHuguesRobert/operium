@@ -463,7 +463,9 @@ function preparationForRevision(name,from,to){
 async function livingAdapters(target=livingTargets.mcp){
  const {observeMcpSources}=await import(pathToFileURL(path.join(canonicalMcp,'scripts/lib/mcp-source-observation.js')).href);
  const {syncExistingRepo}=await import(pathToFileURL(path.join(canonicalMcp,'scripts/ops/git-sync-clean-repos.js')).href);
- return {observe:()=>observeMcpSources(canonicalMcp),desired:livingDesired,inspect:()=>inspectLivingUnit(target),health:()=>livingHealth(target),
+ const consumer=Object.keys(livingTargets).find(key=>livingTargets[key]===target);
+ const observe=()=>observeMcpSources(canonicalMcp,undefined,{consumer});
+ return {observe,desired:livingDesired,inspect:()=>inspectLivingUnit(target),health:()=>livingHealth(target),
   sync:(name,expected)=>syncExistingRepo(path.join(repos,name),{apply:true,beforeMerge:({initial,remote})=>
    remote===expected&&['none','cop_core_build'].includes(preparationForRevision(name,initial,remote))}),
   preparationKind:(name,from,to)=>{
@@ -476,21 +478,21 @@ async function livingAdapters(target=livingTargets.mcp){
   },
   prepare:(name,expected,kind)=>{
    if(name==='cogentia'&&kind==='pnpm_prepared')
-    return prepareInstalledPnpm(expected,()=>observeMcpSources(canonicalMcp),livingDesired);
+    return prepareInstalledPnpm(expected,observe,livingDesired);
    if(name!=='inseme'||kind!=='cop_core_build')throw Error('unsupported_dependency_preparation');
-   return prepareCopCore(expected,()=>observeMcpSources(canonicalMcp),livingDesired);
+   return prepareCopCore(expected,observe,livingDesired);
   },
   qualifyBaseline:expected=>{
-   const check=()=>{const local=observeMcpSources(canonicalMcp),desired=livingDesired(),p=livingSourcePlan(local,desired);
+   const check=()=>{const local=observe(),desired=livingDesired(),p=livingSourcePlan(local,desired);
     if(p.blocked.length||p.sync.length||!isDeepStrictEqual(expected,desired))throw Error('baseline_source_advanced');};
    check();
-   const pnpm=['cogentia','inseme'].map(name=>prepareInstalledPnpm(expected[name],()=>observeMcpSources(canonicalMcp),livingDesired,name));
+   const pnpm=['cogentia','inseme'].map(name=>prepareInstalledPnpm(expected[name],observe,livingDesired,name));
    const npm=['Inox','operium'].map(name=>({name,packages:qualifyInstalledNpm(path.join(repos,name))}));
    const events=JSON.parse(run('/usr/bin/python3',['-B',path.join(repos,'operium/scripts/ops/mcp-release-gc.py'),
     '--verify-living-events-runtime','--node-version',process.version],{timeout:60000}));
    if(events?.identity?.schema!=='operium.mcp-events-npm-runtime/v1'||events.identity.node!==process.version)
     throw Error('events_runtime_not_qualified');
-   const core=prepareCopCore(expected.inseme,()=>observeMcpSources(canonicalMcp),livingDesired);
+   const core=prepareCopCore(expected.inseme,observe,livingDesired);
    check();return {ok:true,kind:'current_baseline',revisions:expected,pnpm,npm,events:events.identity,core};
   },
   preflight:()=>{
