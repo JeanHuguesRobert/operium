@@ -169,3 +169,29 @@ test('all enrolled convergence targets expose durable starts and bounded repair 
   assert.equal(projectPeerConvergence({schema:'operium.node.convergence.v1',items:[good]}).items[0].converged,true);
  }finally{db.close();rmSync(dir,{recursive:true,force:true});}
 });
+
+
+test('Consent has independent convergence evidence within the MCP invocation',async()=>{
+ const {db}=openNodeMemoryDb({dbPath:':memory:'});
+ try{
+  const id='convergence:mcp-cogentia',a='a'.repeat(40),b='b'.repeat(40),at=new Date(now).toISOString();
+  syncScheduledJobs(db,[{job_id:id,kind:'script',enabled:true,interval_ms:180000,config:{script:'fixture'}}]);
+  const parent={ok:true,state:'current',desired:b,active:b,observed_at:at,runtime_mode:'living_code'};
+  const consent={...parent,active:a,state:'dependency_preparation_required',ok:false};
+  function record(detail,ok=true){
+   db.prepare('UPDATE scheduled_jobs SET last_run_at=?,last_ok=? WHERE job_id=?').run(at,Number(ok),id);
+   db.prepare('INSERT INTO event_log(kind,detail_json,logged_at,expires_at) VALUES(?,?,?,?)').run('ona.job.completed',JSON.stringify({job_id:id,ok,detail}),at,at);
+  }
+  const read=async()=>Object.fromEntries((await readNodeConvergence({hostname:'fracta2'},db,{now,readOwnerReceipt:async()=>null,readCollection:async()=>({latest:null,history:[],remaining:null})})).items.map(x=>[x.component,x]));
+  record({...parent,consent});let r=await read();
+  assert.equal(r['mcp-cogentia'].converged,true);assert.equal(r['cogentia-jhn-consent'].converged,false);
+  assert.equal(r['cogentia-jhn-consent'].state,'dependency_preparation_required');
+  record({...parent,consent:parent});r=await read();assert.equal(r['cogentia-jhn-consent'].converged,true);
+  assert.equal(projectPeerConvergence({schema:'operium.node.convergence.v1',items:[r['cogentia-jhn-consent']]},now).items[0].converged,true);
+  record({...parent,consent:{...parent,observed_at:undefined}});assert.equal((await read())['cogentia-jhn-consent'].state,'receipt_missing');
+  record(parent);assert.notEqual((await read())['cogentia-jhn-consent'].converged,true);
+  record({...parent,consent:parent});
+  db.prepare('INSERT INTO event_log(kind,detail_json,logged_at,expires_at) VALUES(?,?,?,?)').run('ona.job.started',JSON.stringify({job_id:id}),at,at);
+  assert.equal((await read())['cogentia-jhn-consent'].state,'receipt_missing');
+ }finally{db.close();}
+});
