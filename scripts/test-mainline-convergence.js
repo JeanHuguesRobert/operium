@@ -318,3 +318,11 @@ test('test-only COP Core manifest edit does not manufacture a dependency change'
 
 // M3 consumer lock evidence: part of the existing convergence suite.
 import './test-pnpm-consumer-closure.js';
+
+// Keep the native parser experiment in its own Node process; no flag
+// or dependency is required by the production convergence worker.
+test('M3 static source evidence and explicit unresolved boundaries',()=>{
+ const result=spawnSync(process.execPath,['--experimental-vm-modules','--test','scripts/test-source-input-closure.js'],
+  {cwd:new URL('..',import.meta.url),encoding:'utf8',timeout:30000});
+ assert.equal(result.status,0,result.stdout+'\n'+result.stderr);
+});
