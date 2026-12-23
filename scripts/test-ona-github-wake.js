@@ -101,3 +101,30 @@ test("mainline push is a coalescible observation, not a deployment revision sele
   assert.equal(listScheduledJobs(db)[0].config.script,"fixture");
  }finally{db.close();}
 });
+
+test("catalogue push binding wakes only the root of a dependent convergence chain",async()=>{
+ const {resolveNodeJobs}=await import("../lib/node-agent/job-registry.js");
+ const {routeGithubWake}=await import("../lib/node-agent/github-wake.js");
+ const binding={repository:"example/books",event:"push",ref:"refs/heads/main"};
+ const target=(id,extra={})=>({id,enabled:true,script:"operium/scripts/ops/fixture.mjs",...extra});
+ const targets=[target("previews",{github_wake:[binding],forward_to:["build"]}),target("build",{forward_to:["publish"]}),target("publish")];
+ const resolve=targets=>resolveNodeJobs({catalogueNode:{hostname:"fixture",mainline_convergence:{enabled:true,targets}},hostname:"fixture",env:{}});
+ const jobs=resolve(targets);
+ assert.deepEqual(jobs[0].config.github_wake,[binding]);
+ assert.equal(jobs[0].config.settle_wakes,true);
+ assert.equal(jobs[1].config.github_wake,undefined);
+ for(const invalid of [{...binding,ref:"refs/tags/main"},{...binding,command:"run"},{...binding,event:"issues"}])
+  assert.throws(()=>resolve([target("previews",{github_wake:[invalid]})]),/invalid_convergence_github_wake/);
+ const {db}=openNodeMemoryDb({dbPath:":memory:"});
+ try{
+  syncScheduledJobs(db,jobs);
+  const h={delivery_id:guid,repository:"example/books",event:"push",action:"updated",ref:"refs/heads/main",after:"a".repeat(40)};
+  assert.equal(routeGithubWake(db,h).woken,1);
+  assert.equal(routeGithubWake(db,h).duplicates,1);
+  assert.equal(routeGithubWake(db,{...h,ref:"refs/heads/other"}).matched,0);
+  assert.equal(routeGithubWake(db,{...h,repository:"example/other"}).matched,0);
+  const wake=db.prepare("SELECT envelope_json FROM cop_events WHERE kind='ona.job.wake.v1'").all();
+  assert.equal(wake.length,1);
+  assert.equal(JSON.parse(wake[0].envelope_json).payload.job_id,"convergence:previews");
+ }finally{db.close();}
+});
