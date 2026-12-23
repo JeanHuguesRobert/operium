@@ -656,3 +656,22 @@ A new result at the same revision with a different verified resource tree
 can also wake publication. Multiple source observations may coalesce into
 one latest-state convergence. The fallback covers missing or invalid derived
 receipts; it is not replay of every historical commit.
+
+### 2026-12-24 — Mémoires: DNS provisioned (origin pending)
+
+The Principal selected `memoires.baronsmariani.org` for the biographical
+Living Book [Mémoires, Barons-Mariani #185](https://github.com/JeanHuguesRobert/barons-Mariani/issues/185).
+Operium 84111206 extends the existing fixed allowlist; 32 isolated DNS
+fixtures pass. The authorized Fracta2 operator process created one
+DNS-only CNAME to `fracta.fractavolta.com`, automatic TTL, using the
+existing runtime configuration. Provider read-back returned UNCHANGED,
+matching the requested record. Both authoritative nameservers
+(josephine and viddy) subsequently returned the expected CNAME with
+TTL 300, as did 8.8.8.8; 1.1.1.1 still returned NXDOMAIN at that observation.
+Traces: hct_0f0aba76-6ff4-43d6-a433-a6a73d39e6b6 (dry-run),
+hct_ab767e18-c4a2-4189-b816-fe3fc7f4d8b7 (create and read-back),
+hct_c0f2d33c-4397-4a73-b581-1fd3983ec936 (independent DNS observation).
+No other DNS record was changed. Credentials were not printed.
+No Mémoires origin or Caddy fragments exist yet. DNS_VERIFIED is not
+LIVE_VERIFIED. Next: prepare a working static release through the
+existing Factory and generic origin activation, then verify HTTPS.
