@@ -61,8 +61,8 @@ test("rejected, spooled and ignored ingress never wakes; relay failure preserves
  assert.equal(calls,0);
  const res=await handleGithubWithWake(request(),{ingress:ack,token,fetchImpl:never});
  assert.equal(res.status,202);
- assert.equal((await res.json()).wake.status,"deferred");
- assert.equal(calls,1);
+ assert.deepEqual((await res.json()).wake,{status:"deferred",error:"ona_receipt_unobserved",admission:"unknown"});
+ assert.equal(calls,2);
 });
 
 test("mainline push is a coalescible observation, not a deployment revision selector",async()=>{
@@ -126,5 +126,29 @@ test("catalogue push binding wakes only the root of a dependent convergence chai
   const wake=db.prepare("SELECT envelope_json FROM cop_events WHERE kind='ona.job.wake.v1'").all();
   assert.equal(wake.length,1);
   assert.equal(JSON.parse(wake[0].envelope_json).payload.job_id,"convergence:previews");
+ }finally{db.close();}
+});
+
+test("lost response after durable admission reconciles same observation without another wake",async()=>{
+ const {routeGithubWake}=await import("../lib/node-agent/github-wake.js");
+ const {db}=openNodeMemoryDb({dbPath:":memory:"});
+ try{
+  syncScheduledJobs(db,[{job_id:"fixture",kind:"script",enabled:true,interval_ms:60000,
+    config:{script:"fixture",github_wake:[{repository:"example/repo",event:"workflow_run",workflow_name:"CI",conclusions:["failure"]}]}}]);
+  let body,calls=0;
+  const result=await relayGithubWake(hint,{token,fetchImpl:async(_url,opts)=>{
+    calls++;
+    if(body)assert.equal(opts.body,body);
+    body=opts.body;
+    const r=routeGithubWake(db,JSON.parse(body).payload);
+    if(calls===1){assert.equal(r.woken,1);throw Error("lost receipt after commit");}
+    return Response.json(r);
+  }});
+  assert.equal(calls,2);
+  assert.deepEqual(result,{status:"reconciled",matched:1,woken:0,duplicates:1});
+  assert.equal(db.prepare("SELECT count(*) n FROM cop_events WHERE kind='ona.job.wake.v1'").get().n,1);
+  calls=0;
+  assert.deepEqual(await relayGithubWake(hint,{token,fetchImpl:async()=>{calls++;return new Response(null,{status:401});}}),{status:"deferred",error:"ona_http_401"});
+  assert.equal(calls,1);
  }finally{db.close();}
 });

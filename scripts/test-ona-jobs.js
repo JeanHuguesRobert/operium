@@ -163,3 +163,6 @@ function findWorkspaceCogentia(start) {
     cursor = parent;
   }
 }
+
+assert.equal(summarizeJobFailure({error:"convergence_failed",detail:{state:"source_sync_blocked",blocked:["Inox"]}}),
+  "convergence_failed: source_sync_blocked: Inox");

@@ -28,22 +28,30 @@ export function githubWakeHint(receipt,payload) {
 export async function relayGithubWake(hint,{token,fetchImpl=fetch}={}) {
   if (!hint) return {status:"not_applicable"};
   if (!token) return {status:"disabled"};
-  try {
-    const response = await fetchImpl(endpoint,{
-      method:"POST",redirect:"error",signal:AbortSignal.timeout(2000),
-      headers:{"content-type":"application/json",authorization:"Bearer "+token},
-      body:JSON.stringify({id:"github-wake:"+hint.delivery_id,packet_type:"cop/node.github-observation.v1",payload:hint}),
-    });
-    if (!response.ok) return {status:"deferred",error:"ona_http_"+response.status};
-    const result=await response.json();
-    if (result.ok!==true || result.authorized!==false || !Number.isSafeInteger(result.matched) ||
-        !Number.isSafeInteger(result.woken) || !Number.isSafeInteger(result.duplicates) ||
-        result.matched!==result.woken+result.duplicates || result.woken<0 || result.duplicates<0) {
-      return {status:"deferred",error:"invalid_ona_receipt"};
+  // A missing response does not establish that admission failed. Reconcile
+  // once using exactly the same observation identity: ONA deduplicates it
+  // durably. Do not retry definitive HTTP rejection or extend each deadline.
+  const body=JSON.stringify({id:"github-wake:"+hint.delivery_id,packet_type:"cop/node.github-observation.v1",payload:hint});
+  for(let attempt=0;attempt<2;attempt++){
+    try {
+      const response=await fetchImpl(endpoint,{
+        method:"POST",redirect:"error",signal:AbortSignal.timeout(2000),
+        headers:{"content-type":"application/json",authorization:"Bearer "+token},
+        body,
+      });
+      if(!response.ok)return {status:"deferred",error:"ona_http_"+response.status,
+        ...(attempt>0?{admission:"unknown"}:{})};
+      const result=await response.json();
+      if(result.ok!==true || result.authorized!==false || !Number.isSafeInteger(result.matched) ||
+         !Number.isSafeInteger(result.woken) || !Number.isSafeInteger(result.duplicates) ||
+         result.matched!==result.woken+result.duplicates || result.woken<0 || result.duplicates<0){
+        if(attempt===0)continue;
+        return {status:"deferred",error:"invalid_ona_receipt",admission:"unknown"};
+      }
+      return {status:"reconciled",matched:result.matched,woken:result.woken,duplicates:result.duplicates};
+    }catch{
+      if(attempt===1)return {status:"deferred",error:"ona_receipt_unobserved",admission:"unknown"};
     }
-    return {status:"reconciled",matched:result.matched,woken:result.woken,duplicates:result.duplicates};
-  } catch {
-    return {status:"deferred",error:"ona_transport_unavailable"};
   }
 }
 
