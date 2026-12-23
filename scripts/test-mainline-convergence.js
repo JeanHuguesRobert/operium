@@ -315,3 +315,6 @@ test('test-only COP Core manifest edit does not manufacture a dependency change'
  assert.equal(livingPreparationKind('inseme',p,{copCoreTestOnly:true}),'cop_core_build');
  assert.equal(livingPreparationKind('inseme',[p[0]],{copCoreTestOnly:true}),'none');
 });
+
+// M3 consumer lock evidence: part of the existing convergence suite.
+import './test-pnpm-consumer-closure.js';
