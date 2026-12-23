@@ -377,6 +377,13 @@ with tempfile.TemporaryDirectory(prefix='mcp-events-runtime-') as td:
     reject(lambda:m.qualify(base,repos,rev,set()),'Shared Events runtime unavailable or differs')
     (resource/'package.js').write_text('export const fixture=1;')
     assert m.qualify(base,repos,rev,set())['links'][m.EVENTS_MODULES]==str(resource)
+    # The canonical source uses the same content-identified shared resource.
+    (app/m.EVENTS_MODULES).symlink_to(resource)
+    assert m.verify_living_events_runtime('v26.13.1')['replacement']==str(resource)
+    reject(lambda:m.verify_living_events_runtime('v25.0.0'),'Node identity differs')
+    (resource/'package.js').write_text('tampered')
+    reject(lambda:m.verify_living_events_runtime('v26.13.1'),'Shared Events runtime unavailable or differs')
+    (resource/'package.js').write_text('export const fixture=1;')
 print('MCP_EVENTS_SHARED_RUNTIME_GC_TEST_PASS')
 
 with tempfile.TemporaryDirectory(prefix='gc-canonical-identity-') as td:

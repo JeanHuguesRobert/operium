@@ -413,6 +413,16 @@ def events_runtime_proof(app):
     raise ValueError('Shared Events runtime unavailable or differs')
 
 
+def verify_living_events_runtime(node):
+    """Read-only qualification of the existing canonical shared resource."""
+    app=REPOS/'cogentia'
+    require(app.is_dir() and app.resolve()==app,'Invalid canonical Events root')
+    proof=events_runtime_proof(app)
+    require(proof is not None and proof['identity']['node']==node,
+            'Canonical Events runtime Node identity differs or unavailable')
+    return proof
+
+
 def qualify_ona(base,repos,rev,protected):
     require(SHA.fullmatch(rev) is not None and rev not in protected,'Referenced or invalid revision')
     p=base/rev
@@ -1259,6 +1269,7 @@ def main():
     a.add_argument('--reconcile-preparations',action='store_true')
     a.add_argument('--prepare-ona-runtime',action='store_true')
     a.add_argument('--prepare-mcp-events-runtime',metavar='RELEASE')
+    a.add_argument('--verify-living-events-runtime',action='store_true')
     a.add_argument('--node-version')
     a.add_argument('--verify-ona-release', metavar='REVISION')
     args = a.parse_args()
@@ -1268,6 +1279,14 @@ def main():
     if TARGET=='operium-node-agent':BASE=ONA_BASE
     require(os.geteuid() != 0 and BASE.is_dir() and not BASE.is_symlink()
             and BASE.stat().st_uid == os.geteuid(), 'Run as ordinary release owner')
+    if args.verify_living_events_runtime:
+        require(TARGET=='mcp-cogentia' and args.node_version is not None and
+                not any((args.inspect,args.prepare_ona_runtime,args.prepare_mcp_events_runtime,
+                         args.collect_request,args.revision,args.pin,args.apply_plan,args.expected_sha256,
+                         args.verify_ona_release,args.reconcile_preparations,args.observe_interrupted_plan)),
+                'Unexpected Events verification arguments')
+        print(json.dumps(verify_living_events_runtime(args.node_version),sort_keys=True))
+        return
     if args.prepare_mcp_events_runtime is not None:
         require(TARGET=='mcp-cogentia' and args.node_version is not None and
                 not any((args.inspect,args.prepare_ona_runtime,args.collect_request,
