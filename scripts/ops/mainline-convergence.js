@@ -243,13 +243,22 @@ export function livingPreparationRequired(paths){
 // A source-only COP Core build is a derived resource, not a release.
 // Changes to manifests, compiler configuration or any other build input
 // still require their own package-manager qualification.
-export function livingPreparationKind(name,paths){
+export function copCoreTestOnlyManifestChange(before,after){
+ try{
+  const a=JSON.parse(before),b=JSON.parse(after);
+  if(typeof a.scripts?.test!=='string'||typeof b.scripts?.test!=='string')return false;
+  delete a.scripts.test;delete b.scripts.test;
+  return isDeepStrictEqual(a,b);
+ }catch{return false;}
+}
+export function livingPreparationKind(name,paths,{copCoreTestOnly=false}={}){
  // The public standalone console has its own npm graph and static
  // build. Neither MCP, Consent nor ONA loads these two manifests.
  // Its dependency preparation belongs to the console, not this worker.
  const independentConsole=name==='operium'?
   new Set(['apps/console/package.json','apps/console/package-lock.json']):new Set();
- const required=paths.filter(p=>!independentConsole.has(p)&&livingPreparationRequired([p]));
+ const required=paths.filter(p=>!independentConsole.has(p)&&livingPreparationRequired([p])&&
+   !(name==='inseme'&&copCoreTestOnly&&p==='packages/cop-core/package.json'));
  if(!required.length)return 'none';
  // A root lock-only update may be qualified against an already prepared
  // canonical installation. This is not permission to install packages.
@@ -442,19 +451,28 @@ export function reconcileLivingMcp(a,key='mcp',{recoverUnknownStartup=false}={})
  const ok=receipt.ok===true&&receipt.new_pid===observed.MainPID&&observed.MainPID!==before.MainPID&&livingUnitValid(observed,target)&&plan.state==='current';
  return finish(ok?'verified':receipt.ok===true?'observation_failed':receipt.state||'observation_failed',ok,{...(recovering?{previous_startup:'unknown',startup_recovery:true}:{}),receipt:receipt.request_id??null,error:receipt.error??null,...(prepared.length?{preparation:prepared}:{})});
 }
+function preparationForRevision(name,from,to){
+ const repo=path.join(repos,name);
+ const paths=run('git',['-C',repo,'diff','--name-only','-z','--no-renames',from,to]).split('\0').filter(Boolean);
+ const manifest='packages/cop-core/package.json';
+ const copCoreTestOnly=name==='inseme'&&paths.includes(manifest)&&copCoreTestOnlyManifestChange(
+   run('git',['-C',repo,'show',from+':'+manifest]),
+   run('git',['-C',repo,'show',to+':'+manifest]));
+ return livingPreparationKind(name,paths,{copCoreTestOnly});
+}
 async function livingAdapters(target=livingTargets.mcp){
  const {observeMcpSources}=await import(pathToFileURL(path.join(canonicalMcp,'scripts/lib/mcp-source-observation.js')).href);
  const {syncExistingRepo}=await import(pathToFileURL(path.join(canonicalMcp,'scripts/ops/git-sync-clean-repos.js')).href);
  return {observe:()=>observeMcpSources(canonicalMcp),desired:livingDesired,inspect:()=>inspectLivingUnit(target),health:()=>livingHealth(target),
   sync:(name,expected)=>syncExistingRepo(path.join(repos,name),{apply:true,beforeMerge:({initial,remote})=>
-   remote===expected&&['none','cop_core_build'].includes(livingPreparationKind(name,run('git',['-C',path.join(repos,name),'diff','--name-only','-z','--no-renames',initial,remote]).split('\0').filter(Boolean)))}),
+   remote===expected&&['none','cop_core_build'].includes(preparationForRevision(name,initial,remote))}),
   preparationKind:(name,from,to)=>{
    if(from===to)return 'none';
    // Remote observation may precede the local fetch. Fetch only Git objects,
    // never an archive; the checked branch still supplies the desired tip.
    try{run('git',['-C',path.join(repos,name),'cat-file','-e',to+'^{commit}']);}
    catch{fetchPublished(name,livingBranches[name],to);}
-   return livingPreparationKind(name,run('git',['-C',path.join(repos,name),'diff','--name-only','-z','--no-renames',from,to]).split('\0').filter(Boolean));
+   return preparationForRevision(name,from,to);
   },
   prepare:(name,expected,kind)=>{
    if(name==='cogentia'&&kind==='pnpm_prepared')

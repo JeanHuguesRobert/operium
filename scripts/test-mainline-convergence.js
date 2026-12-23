@@ -302,3 +302,16 @@ test('npm baseline compares installed lock and actual package version with publi
  assert.throws(()=>verifyPreparedNpmLock({dependencies:{}},source,installed,()=>entry.version),/manifest_lock_mismatch/);
  assert.throws(()=>verifyPreparedNpmLock(manifest,source,{packages:{'node_modules/fixture':{...entry,integrity:'wrong'}}},()=>entry.version),/not_qualified/);
 });
+
+test('test-only COP Core manifest edit does not manufacture a dependency change',async()=>{
+ const {copCoreTestOnlyManifestChange,livingPreparationKind}=await import('./ops/mainline-convergence.js');
+ const manifest={name:'core',scripts:{build:'tsc',test:'node --test a.js'},dependencies:{x:'1'}};
+ const a=JSON.stringify(manifest),b=JSON.stringify({...manifest,scripts:{...manifest.scripts,test:'node --test a.js b.js'}});
+ assert.equal(copCoreTestOnlyManifestChange(a,b),true);
+ assert.equal(copCoreTestOnlyManifestChange(a,JSON.stringify({...manifest,dependencies:{x:'2'}})),false);
+ assert.equal(copCoreTestOnlyManifestChange(a,JSON.stringify({...manifest,scripts:{...manifest.scripts,build:'other'}})),false);
+ const p=['packages/cop-core/package.json','packages/cop-core/src/index.js'];
+ assert.equal(livingPreparationKind('inseme',p),'unsupported');
+ assert.equal(livingPreparationKind('inseme',p,{copCoreTestOnly:true}),'cop_core_build');
+ assert.equal(livingPreparationKind('inseme',[p[0]],{copCoreTestOnly:true}),'none');
+});
