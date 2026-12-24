@@ -9,7 +9,7 @@ import {parseAllDocuments} from 'yaml';
 import {verifyPreparedPnpmLock,verifyPreparedNpmLock} from './mainline-convergence.js';
 import {projectPnpmConsumerLock} from '../../lib/ops/pnpm-consumer-closure.js';
 import {resolveScriptPath} from '../../lib/node-agent/job-registry.js';
-import {gitBlobReader,projectStaticSourceInputs,qualifyWorkspaceSourceLink,projectGitResourceSurface,compareGitResourceSurfaces} from '../../lib/ops/source-input-closure.js';
+import {gitBlobReader,projectStaticSourceInputs,qualifyWorkspaceSourceLink,projectGitResourceSurface,compareGitResourceSurfaces,observeGitResourceWorktree} from '../../lib/ops/source-input-closure.js';
 const root='/srv/cogentia/repos';
 const repos=['cogentia','operium','inseme','Inox'];
 const git=(repo,args)=>execFileSync('git',['-C',path.join(root,repo),...args],
@@ -33,6 +33,7 @@ if(args.length){
  const after=projectGitResourceSurface(root,'Inox',revisions.Inox,paths);
  console.log(JSON.stringify({schema:'operium.ona-resource-observation/v1',
   consumer:'ona',candidate:true,before,after,comparison:compareGitResourceSurfaces(before,after),
+  worktree:observeGitResourceWorktree(root,'Inox',revisions.Inox,paths),
   revision_heads_unchanged:repos.every(r=>git(r,['rev-parse','HEAD'])===revisions[r]),
   executionClosureQualified:false},null,2));
  process.exit(0);

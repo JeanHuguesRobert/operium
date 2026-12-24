@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {projectStaticSourceInputs,compareStaticSourceInputs,qualifyWorkspaceSourceLink,projectGitResourceSurface,compareGitResourceSurfaces} from '../lib/ops/source-input-closure.js';
-import {mkdtempSync,mkdirSync,writeFileSync,rmSync,symlinkSync} from 'node:fs';
+import {projectStaticSourceInputs,compareStaticSourceInputs,qualifyWorkspaceSourceLink,projectGitResourceSurface,compareGitResourceSurfaces,observeGitResourceWorktree} from '../lib/ops/source-input-closure.js';
+import {mkdtempSync,mkdirSync,writeFileSync,rmSync,symlinkSync,chmodSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
@@ -105,5 +105,38 @@ test('resource surface compares immutable trees and blobs, not repository revisi
   assert.throws(()=>compareGitResourceSurfaces(first,projectGitResourceSurface(root,repo,d,['runtime'])),/resource_contract_changed/);
   symlinkSync('runtime',path.join(dir,'alias'));const e=commit('alias');
   assert.throws(()=>projectGitResourceSurface(root,repo,e,['alias']),/resource_object/);
+ }finally{rmSync(root,{recursive:true,force:true});}
+});
+
+test('resource worktree evidence checks bytes, modes, ignored files and links without requiring unrelated cleanliness',()=>{
+ const root=mkdtempSync(path.join(tmpdir(),'operium-resource-worktree-')),repo='fixture',dir=path.join(root,repo);
+ mkdirSync(dir);mkdirSync(path.join(dir,'runtime'));mkdirSync(path.join(dir,'runtime/sub'));
+ const git=args=>execFileSync('git',['-C',dir,...args],{encoding:'utf8'}).trim();
+ const write=(f,v)=>writeFileSync(path.join(dir,f),v);
+ try{
+  git(['init','-q']);git(['config','core.filemode','false']);
+  write('runtime/sub/module.js','export const x=1;');write('package.json','{"type":"module"}');
+  write('.gitignore','*.cache\n');write('other.txt','a');
+  git(['add','--all']);git(['-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','fixture']);
+  const rev=git(['rev-parse','HEAD']),paths=['runtime','package.json'];
+  const observe=()=>observeGitResourceWorktree(root,repo,rev,paths);
+  assert.equal(observe().matchesCommittedResources,true);
+  write('other.txt','changed');write('outside.cache','ignored');
+  assert.equal(observe().matchesCommittedResources,true);
+  write('runtime/sub/module.js','export const x=2;');
+  assert.equal(observe().matchesCommittedResources,false);
+  write('runtime/sub/module.js','export const x=1;');
+  chmodSync(path.join(dir,'runtime/sub/module.js'),0o755);
+  assert.equal(observe().matchesCommittedResources,false);
+  chmodSync(path.join(dir,'runtime/sub/module.js'),0o644);
+  write('runtime/hidden.cache','ignored');
+  assert.ok(observe().issues.some(x=>x.file==='runtime/hidden.cache'));
+  rmSync(path.join(dir,'runtime/hidden.cache'));
+  rmSync(path.join(dir,'runtime/sub/module.js'));
+  symlinkSync('../../other.txt',path.join(dir,'runtime/sub/module.js'));
+  assert.ok(observe().issues.some(x=>x.reason==='non_regular_path'));
+  rmSync(path.join(dir,'runtime/sub/module.js'));
+  assert.ok(observe().issues.some(x=>x.reason==='missing'||x.reason==='not_observed'));
+  assert.equal(observe().executionClosureQualified,false);
  }finally{rmSync(root,{recursive:true,force:true});}
 });
