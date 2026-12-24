@@ -385,19 +385,41 @@ function inspectLivingUnit(target=livingTargets.mcp){
 function livingDesired(){return Object.fromEntries(Object.entries(livingBranches).map(([name,branch])=>[name,remoteHead(name,branch)]));}
 function livingHealth(target=livingTargets.mcp){try{return JSON.parse(run('curl',['-fsS','--max-time','5','http://127.0.0.1:'+target.port+'/health']));}catch{return null;}}
 const livingUnitValid=(u,target)=>u?.WorkingDirectory===target.root&&u.ActiveState==='active'&&/^[1-9][0-9]*$/.test(u.MainPID||'');
-export function reconcileLivingMcp(a,key='mcp',{recoverUnknownStartup=false}={}){
+export function reconcileLivingMcp(a,key='mcp',{recoverUnknownStartup=false,requalifyInstalledBaseline=false}={}){
  const target=livingTargets[key];if(!target)throw Error('unknown_living_service');
  let local=a.observe(),desired=a.desired(),h=a.health();
  const detail=()=>({runtime_mode:'living_code',desired:desired[target.repo],installed_revision:local[target.repo]?.revision??null,
    active:h?.source_at_startup?.[target.repo]?.revision??null,revisions:desired,observed_at:new Date().toISOString()});
  const finish=(state,ok,extra={})=>({...detail(),state,ok,...extra});
+ const hBefore=h?.source_at_startup??null;
  const before=a.inspect();
  if(!livingUnitValid(before,target))return finish('observation_failed',false,{error:'canonical_unit_not_active'});
  let plan=livingSourcePlan(local,desired,h?.source_at_startup);
  if(plan.blocked.length)return finish('source_sync_blocked',false,{blocked:plan.blocked});
  const recovering=!plan.startupKnown;
  const prepared=[];
- if(recovering){
+ // An independently invoked ONA convergence may requalify the installed
+ // baseline when historical dependency deltas no longer describe the
+ // actual installation. It is not a dirty-source exception, a sync, an
+ // installer or a waiver of preflight. Keep the known previous startup.
+ let requalified=false;
+ if(requalifyInstalledBaseline){
+  if(key!=='ona'||recovering||typeof a.qualifyBaseline!=='function')
+   return finish('baseline_requalification_not_admissible',false);
+  if(plan.sync.length||!target.healthy(h))
+   return finish('baseline_requalification_source_not_ready',false);
+  if(!plan.changed.length)return finish('current',true);
+  try{
+   const proof=a.qualifyBaseline(desired);
+   if(proof?.ok!==true||proof.kind!=='current_baseline'||!isDeepStrictEqual(proof.revisions,desired))
+    throw Error('baseline_not_qualified');
+   prepared.push(proof);requalified=true;
+  }catch(e){return finish('dependency_preparation_required',false,{error:String(e.message).split('\n')[0].slice(0,200)});}
+ }
+ if(requalified){
+  // The actual current resources have been qualified above; do not
+  // reconstruct historical installations from a series of obsolete deltas.
+ }else if(recovering){
   // Deliberate one-shot recovery, not an unattended restart loop. The
   // previous process remains historically unknown. No source sync or
   // unqualified dependency changes are performed in this recovery mode.
@@ -449,7 +471,7 @@ export function reconcileLivingMcp(a,key='mcp',{recoverUnknownStartup=false}={})
  const observed=a.inspect();
  plan=livingMcpDecision({local,desired,startup:h?.source_at_startup,healthy:target.healthy(h)});
  const ok=receipt.ok===true&&receipt.new_pid===observed.MainPID&&observed.MainPID!==before.MainPID&&livingUnitValid(observed,target)&&plan.state==='current';
- return finish(ok?'verified':receipt.ok===true?'observation_failed':receipt.state||'observation_failed',ok,{...(recovering?{previous_startup:'unknown',startup_recovery:true}:{}),receipt:receipt.request_id??null,error:receipt.error??null,...(prepared.length?{preparation:prepared}:{})});
+ return finish(ok?'verified':receipt.ok===true?'observation_failed':receipt.state||'observation_failed',ok,{...(recovering?{previous_startup:'unknown',startup_recovery:true}:{}),...(requalified?{baseline_requalified:true,previous_startup:hBefore}:{}),receipt:receipt.request_id??null,error:receipt.error??null,...(prepared.length?{preparation:prepared}:{})});
 }
 function preparationForRevision(name,from,to){
  const repo=path.join(repos,name);
@@ -500,6 +522,8 @@ async function livingAdapters(target=livingTargets.mcp){
     run(process.execPath,['--test','scripts/test-mainline-convergence.js','scripts/test-convergence-view.js'],{cwd:target.root,timeout:60000});
     run(process.execPath,['scripts/test-ona-status.js'],{cwd:target.root,timeout:60000});
     run(process.execPath,['scripts/test-nasa-portal.js'],{cwd:target.root,timeout:30000});
+    run(process.execPath,['--test','scripts/ops/ona-chatgpt-cps-reconcile.test.js',
+     'scripts/lib/public-index-cop-resident-reentry.test.mjs'],{cwd:canonicalMcp,timeout:60000});
    }else run(process.execPath,['scripts/ops/check-mcp-release.js'],{cwd:canonicalMcp,timeout:120000});
   },
   restart:()=>{
@@ -535,12 +559,13 @@ function reconcileMcpLocked(){
 }
 // Independent CLI caller only: do not restart the currently executing ONA
 // scheduler from inside its own job. Both services share lifecycle exclusion.
-export async function reconcileOna(){
+export async function reconcileOna({requalifyInstalledBaseline=false}={}){
  const target=livingTargets.ona;
  if(inspectLivingUnit(target).WorkingDirectory===target.root){
   const adapter=await livingAdapters(target);
-  return withReleaseLifecycleLock(()=>reconcileLivingMcp(adapter,'ona'));
+  return withReleaseLifecycleLock(()=>reconcileLivingMcp(adapter,'ona',{requalifyInstalledBaseline}));
  }
+ if(requalifyInstalledBaseline)return {ok:false,state:'baseline_requalification_requires_canonical_unit',runtime_mode:'living_code'};
  // Do not fabricate another release to migrate a service after MCP has
  // adopted its fixed checkout. That unit change belongs to its owner.
  if(inspectLivingUnit().WorkingDirectory===canonicalMcp)
@@ -674,8 +699,8 @@ export async function runScheduledHeartbeat(){
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  const args=process.argv.slice(2);
- if(args.length===1&&args[0]==='--deploy-ona'){
-  try{const r=await reconcileOna();console.log(JSON.stringify(r));process.exitCode=r.ok?0:1;}
+ if(args[0]==='--deploy-ona'&&(args.length===1||(args.length===2&&args[1]==='--qualify-current-baseline'))){
+  try{const r=await reconcileOna({requalifyInstalledBaseline:args.length===2});console.log(JSON.stringify(r));process.exitCode=r.ok?0:1;}
   catch(e){console.error(JSON.stringify({ok:false,error:String(e.message).split('\n')[0]}));process.exitCode=1;}
  }else if(args.length===1&&args[0]==='--recover-living-mcp'){
   try{const r=await reconcileMcp({recoverUnknownStartup:true});console.log(JSON.stringify(r));process.exitCode=r.ok?0:1;}
