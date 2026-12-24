@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {projectStaticSourceInputs,compareStaticSourceInputs,qualifyWorkspaceSourceLink} from '../lib/ops/source-input-closure.js';
+import {projectStaticSourceInputs,compareStaticSourceInputs,qualifyWorkspaceSourceLink,projectGitResourceSurface,compareGitResourceSurfaces} from '../lib/ops/source-input-closure.js';
+import {mkdtempSync,mkdirSync,writeFileSync,rmSync,symlinkSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {execFileSync} from 'node:child_process';
+
 const revisions={a:'a'.repeat(40),b:'b'.repeat(40)};
 const entries=[{repo:'a',file:'src/start.js'}];
 const fixture={
@@ -73,4 +78,32 @@ test('workspace source traversal retains generated output as a distinct boundary
  const a=run('api.js');assert.equal(a.workspaceLinks.length,1);assert.ok(a.edges.some(e=>e.kind==='workspace_import'));
  const b=run('dist/index.js');assert.equal(b.frontiers[0].reason,'workspace_generated_or_untracked');
  assert.equal(b.executionClosureQualified,false);
+});
+
+test('resource surface compares immutable trees and blobs, not repository revision or dirty worktree',()=>{
+ const root=mkdtempSync(path.join(tmpdir(),'operium-resource-surface-')),repo='fixture',dir=path.join(root,repo);
+ mkdirSync(dir);mkdirSync(path.join(dir,'runtime'));
+ const git=args=>execFileSync('git',['-C',dir,...args],{encoding:'utf8'}).trim();
+ const write=(f,v)=>writeFileSync(path.join(dir,f),v);
+ const commit=message=>{git(['add','--all']);git(['-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm',message]);return git(['rev-parse','HEAD']);};
+ try{
+  git(['init','-q']);write('runtime/module.js','export const x=1;');write('package.json','{"type":"module"}');write('other.txt','a');
+  const a=commit('first'),paths=['runtime','package.json'];
+  const first=projectGitResourceSurface(root,repo,a,paths);
+  write('other.txt','b');const b=commit('unrelated');
+  const second=projectGitResourceSurface(root,repo,b,paths.slice().reverse());
+  assert.equal(compareGitResourceSurfaces(first,second).sameResources,true);
+  assert.notEqual(first.revision,second.revision);
+  write('runtime/module.js','export const x=2;');
+  assert.equal(compareGitResourceSurfaces(second,projectGitResourceSurface(root,repo,b,paths)).sameResources,true);
+  const c=commit('runtime');
+  const changed=compareGitResourceSurfaces(second,projectGitResourceSurface(root,repo,c,paths));
+  assert.deepEqual(changed.changed,['runtime']);assert.equal(changed.executionClosureQualified,false);
+  write('package.json','{"type":"commonjs"}');const d=commit('scope');
+  assert.deepEqual(compareGitResourceSurfaces(projectGitResourceSurface(root,repo,c,paths),projectGitResourceSurface(root,repo,d,paths)).changed,['package.json']);
+  assert.throws(()=>projectGitResourceSurface(root,repo,d,['missing']),/resource_missing/);
+  assert.throws(()=>compareGitResourceSurfaces(first,projectGitResourceSurface(root,repo,d,['runtime'])),/resource_contract_changed/);
+  symlinkSync('runtime',path.join(dir,'alias'));const e=commit('alias');
+  assert.throws(()=>projectGitResourceSurface(root,repo,e,['alias']),/resource_object/);
+ }finally{rmSync(root,{recursive:true,force:true});}
 });

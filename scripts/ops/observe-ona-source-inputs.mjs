@@ -9,12 +9,35 @@ import {parseAllDocuments} from 'yaml';
 import {verifyPreparedPnpmLock,verifyPreparedNpmLock} from './mainline-convergence.js';
 import {projectPnpmConsumerLock} from '../../lib/ops/pnpm-consumer-closure.js';
 import {resolveScriptPath} from '../../lib/node-agent/job-registry.js';
-import {gitBlobReader,projectStaticSourceInputs,qualifyWorkspaceSourceLink} from '../../lib/ops/source-input-closure.js';
+import {gitBlobReader,projectStaticSourceInputs,qualifyWorkspaceSourceLink,projectGitResourceSurface,compareGitResourceSurfaces} from '../../lib/ops/source-input-closure.js';
 const root='/srv/cogentia/repos';
 const repos=['cogentia','operium','inseme','Inox'];
 const git=(repo,args)=>execFileSync('git',['-C',path.join(root,repo),...args],
  {encoding:'utf8',timeout:10000,env:{PATH:process.env.PATH,HOME:process.env.HOME,LC_ALL:'C',GIT_NO_REPLACE_OBJECTS:'1'}}).trim();
 const revisions=Object.fromEntries(repos.map(repo=>[repo,git(repo,['rev-parse','HEAD'])]));
+// Bounded diagnostic mode: compare the same candidate resource surface
+// at two published commits without repeating the full static graph walk.
+// The browser runtime pin is the existing declaration of its directory;
+// graph workers additionally consume tools/inox-image. Package scope
+// and dependency metadata are kept conservatively in the projection.
+const args=process.argv.slice(2);
+if(args.length){
+ if(args.length!==2||args[0]!=='--compare-inox-from'||!/^[a-f0-9]{40}$/.test(args[1]))
+  throw Error('usage: --compare-inox-from <commit SHA>');
+ const read=gitBlobReader(root,revisions);
+ const pin=JSON.parse(read('cogentia','browser-stdlib/inox-runtime.json').toString('utf8'));
+ if(pin.repository!=='JeanHuguesRobert/Inox'||pin.directory!=='experiments/javascript-inox')
+  throw Error('inox_resource_contract_unqualified');
+ const paths=[pin.directory,'tools/inox-image','package.json','package-lock.json'];
+ const before=projectGitResourceSurface(root,'Inox',args[1],paths);
+ const after=projectGitResourceSurface(root,'Inox',revisions.Inox,paths);
+ console.log(JSON.stringify({schema:'operium.ona-resource-observation/v1',
+  consumer:'ona',candidate:true,before,after,comparison:compareGitResourceSurfaces(before,after),
+  revision_heads_unchanged:repos.every(r=>git(r,['rev-parse','HEAD'])===revisions[r]),
+  executionClosureQualified:false},null,2));
+ process.exit(0);
+}
+
 const entries=new Map();
 const add=(repo,file,origin)=>{
  const key=repo+'/'+file;
