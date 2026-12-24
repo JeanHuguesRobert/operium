@@ -233,13 +233,20 @@ streak=0
 run=0
 last_was_crash=1
 
-# A service/package restart must not constitute a human wake. Never apply
-# this policy to mixed automation workspaces or a running browser.
-if ((idle_enabled)) && [[ -f "$DORMANT_FILE" && ! -L "$DORMANT_FILE" ]] &&
-   [[ "$(cat -- "$DORMANT_FILE" 2>/dev/null)" == operium-dormant-v1 ]] &&
-   ! pgrep -u "$(id -u)" -f -- "--user-data-dir=${PROFILE_DIR}" >/dev/null 2>&1; then
-  log_event "event=dormant_restored"
-  resume_dormant || exit 74
+# A service/package restart is not human demand, even if the previous
+# shutdown interrupted an active browser before it recorded dormancy.
+# Never apply this policy to mixed automation workspaces or a running browser.
+if ((idle_enabled)) && ! pgrep -u "$(id -u)" -f -- "--user-data-dir=${PROFILE_DIR}" >/dev/null 2>&1; then
+  if [[ -f "$DORMANT_FILE" && ! -L "$DORMANT_FILE" ]] &&
+     [[ "$(cat -- "$DORMANT_FILE" 2>/dev/null)" == operium-dormant-v1 ]]; then
+    log_event "event=dormant_restored"
+    resume_dormant || exit 74
+  else
+    # Do not fabricate a normal-exit marker. Existing saved sessions are
+    # detected above; a new profile still opens its configured start URL.
+    log_event "event=cold_start_wait"
+    wait_for_wake
+  fi
 fi
 
 while true; do

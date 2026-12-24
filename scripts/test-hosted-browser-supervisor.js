@@ -69,7 +69,7 @@ try {
  const log=path.join(idleRoot,"supervisor.log");
  const state=path.join(idleRoot,"activity");
  const launches=path.join(idleRoot,"launches");
- fs.writeFileSync(state,"active");
+ fs.writeFileSync(state,"idle");
  fs.writeFileSync(path.join(bin,"ss"),`#!/bin/sh
 case "$(cat "$IDLE_FIXTURE/activity")" in
  active) echo connection ;;
@@ -105,16 +105,21 @@ exit 0
  };
  child=spawn("bash",[script],{env,stdio:"ignore"});
  let exited=new Promise((resolve,reject)=>{child.once("exit",resolve);child.once("error",reject);});
- await until(()=>read(launches).includes("example.invalid"),"initial launch");
+ await until(()=>read(log).includes("event=cold_start_wait"),"cold start waits for demand without marker");
+ await delay(2400);
+ assert.equal(read(launches),"","disconnected cold start must not launch browser");
+ assert.equal(fs.existsSync(path.join(home,"profile",".operium-dormant")),false,"cold start must not fabricate a clean-exit marker");
+ fs.writeFileSync(state,"active");
+ await until(()=>read(launches).includes("example.invalid"),"first connection launches new profile");
  await delay(2600);
  assert.equal(fs.existsSync(path.join(idleRoot,"closed")),false,"connected user must not be closed");
  fs.writeFileSync(state,"unknown");
  await delay(2600);
  assert.equal(fs.existsSync(path.join(idleRoot,"closed")),false,"unknown activity must not cause closure");
  fs.writeFileSync(state,"idle");
- await until(()=>read(log).includes("event=dormant"),"graceful dormant transition");
- assert.equal(read(launches).trim().split("\n").length,1,"dormant must not restart");
  const marker=path.join(home,"profile",".operium-dormant");
+ await until(()=>read(marker).trim()==="operium-dormant-v1","graceful dormant transition");
+ assert.equal(read(launches).trim().split("\n").length,1,"dormant must not restart");
  assert.equal(read(marker).trim(),"operium-dormant-v1");
  assert.equal(fs.statSync(marker).mode&0o777,0o600);
  child.kill("SIGTERM");

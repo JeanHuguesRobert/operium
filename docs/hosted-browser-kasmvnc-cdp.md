@@ -380,3 +380,17 @@ a root list-only scan immediately, reviews pending workspace restarts
 within 24 hours, and resolves or escalates them explicitly; no automatic
 mass restart. The current issue #25 tracks the initial owner review until
 the standing ONA/FractaCalendar maintenance obligation is implemented.
+
+
+### Demand-driven cold start (2026-12-24)
+
+Fracta2 reboot revealed that dedicated human workspaces could launch Brave
+without demand when there was no persisted voluntary-dormancy marker. For
+an enabled human-only supervisor with no existing browser, wait for the
+same connection wake condition even without a marker. A normal-exit marker
+is still written only after verified voluntary closure; cold startup does
+not fabricate one. Existing saved sessions retain restoration, new profiles
+retain their start URL, and mixed/automation workspaces are unchanged.
+The regression covers disconnected cold start, first connection, normal
+closure, persisted dormancy across supervisor restart and session wake.
+Deployment and real reconnect evidence remain separate from source tests.
