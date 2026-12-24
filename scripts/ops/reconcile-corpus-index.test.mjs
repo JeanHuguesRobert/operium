@@ -1,0 +1,26 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {documentReceipt,runScheduledHeartbeat as run} from './reconcile-corpus-index.mjs';
+const resources={observe:()=>({state:'normal',available_bytes:1024**3}),statfs:()=>({bavail:1024**3,bsize:4})};
+const update={ok:true,mode:'update',source_scope:'local_worktrees',source_observation_hash:'a'.repeat(64),index_hash:'b'.repeat(64),
+ updated_at:'2026-12-24T00:00:00Z',documents:3,chunks:8,searchable_public:7,source_repo_count:2,source_cached_drift:1,source_cached_unknown:0};
+test('receipt proves local revision and reports remote cache drift without claiming remote freshness',()=>{
+ const r=documentReceipt(update,{...update,built:true,partial:true});
+ assert.equal(r.detail.state,'local_verified');assert.equal(r.detail.cached_drift,1);assert.equal(r.detail.partial,true);
+ for(const changed of [{index_hash:'c'.repeat(64)},{source_observation_hash:'c'.repeat(64)},{updated_at:'later'},{chunks:0},{source_scope:'remote'}])
+  assert.equal(documentReceipt(update,{...update,built:true,...changed}).ok,false);
+});
+test('existing CLI update followed by independent readback',async()=>{
+ const calls=[];const r=await run({...resources,exec:async(cmd,args)=>{
+  calls.push(args);
+  return {stdout:JSON.stringify(calls.length===1?update:{...update,built:true})};
+ }});
+ assert.equal(r.detail.state,'local_verified');assert.equal(calls.length,2);
+ assert.deepEqual(calls[0].slice(-4),['index','update','--reconcile','--json']);
+ assert.deepEqual(calls[1].slice(-3),['index','status','--json']);
+});
+test('dirty source and resource deferral never report verified index',async()=>{
+ const r=await run({...resources,exec:async()=>({stdout:'{"ok":false,"code":"index_source_deferred","source":{"reason":"documentary_checkout_dirty"}}'})});
+ assert.equal(r.detail.state,'deferred');
+ assert.equal((await run({...resources,observe:()=>({state:'urgent'}),exec:async()=>{throw Error('must not execute')}})).detail.reason,'resources');
+});
