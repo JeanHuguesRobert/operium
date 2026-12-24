@@ -81,9 +81,23 @@ async function remote(peer,op,arg=''){
   const command=peer.platform==='windows'?'powershell.exe -NoProfile -NonInteractive -EncodedCommand '+Buffer.from(`$ErrorActionPreference='Stop'; & node ${argv.map(psQuote).join(' ')}; exit $LASTEXITCODE`,'utf16le').toString('base64'):'node '+argv.map(quote).join(' ');
   const r=await exec('ssh',[...sshOptions,peer.host,command],{timeout:45000,maxBuffer:4*1024*1024});return JSON.parse(r.stdout);
 }
-export async function forwardPeer({root,stores,local,peer,remoteCall=remote,send}){
-  validatePeer(peer);
-  const planned=missing(local,await remoteCall(peer,'inventory'));
+// Only fixed categories cross the diagnostic boundary. SSH stderr may
+// contain private addresses, paths, or credentials and is never retained.
+export function replicaFailure(error){
+  if(error?.killed===true||error?.code==='ETIMEDOUT')return 'timeout';
+  if(error?.code==='ENOENT')return 'executable_unavailable';
+  if(error?.code===255)return 'ssh_failed';
+  if(typeof error?.code==='number')return 'remote_exit_nonzero';
+  if(error instanceof SyntaxError)return 'invalid_response';
+  const known=new Set(['invalid_replica_peer','invalid_inventory','transfer_pack_too_large',
+    'invalid_peer_ack','replica_incomplete','artifact_inventory_invalid','transfer_digest_mismatch',
+    'invalid_transfer_pack','invalid_transfer_entry','transfer_object_mismatch','duplicate_transfer_entry',
+    'artifact_import_failed']);
+  return known.has(error?.message)?error.message:'unclassified_failure';
+}
+export async function forwardPeer({root,stores,local,peer,remoteCall=remote,send,onPhase=()=>{}}){
+  onPhase('validate_peer');validatePeer(peer);
+  onPhase('initial_inventory');const planned=missing(local,await remoteCall(peer,'inventory'));
   const sendPack=send|| (async bytes=>{
     const tmp=await fsp.mkdtemp(path.join(path.dirname(root),'.replica-send-'));
     try{const file=path.join(tmp,'pack.gz');await fsp.writeFile(file,bytes,{mode:0o600});await exec('scp',['-q',...sshOptions,file,peer.host+':'+peer.root+'/'+stageName],{timeout:45000,maxBuffer:64*1024});}
@@ -91,19 +105,24 @@ export async function forwardPeer({root,stores,local,peer,remoteCall=remote,send
   });
   let transferred=0,bytes=0;
   for(let i=0;i<planned.length;i+=32){
-    const items=planned.slice(i,i+32);const pack=makePack(stores,items),digest=sha(pack);
+    onPhase('pack');const items=planned.slice(i,i+32);const pack=makePack(stores,items),digest=sha(pack);
     if(pack.length>64*1024*1024)throw Error('transfer_pack_too_large');
-    await sendPack(pack,peer);const ack=await remoteCall(peer,'import',digest);
+    onPhase('transfer');await sendPack(pack,peer);onPhase('import_receipt');const ack=await remoteCall(peer,'import',digest);
     if(ack.ack!==digest||ack.objects!==items.filter(x=>x.kind==='objects').length||ack.refs!==items.filter(x=>x.kind==='refs').length)throw Error('invalid_peer_ack');
     transferred+=items.length;bytes+=pack.length;
   }
-  if(missing(local,await remoteCall(peer,'inventory')).length)throw Error('replica_incomplete');
+  onPhase('final_inventory');if(missing(local,await remoteCall(peer,'inventory')).length)throw Error('replica_incomplete');
   return {transferred,bytes};
 }
-export async function forward(root,repoRoot,peers){
+export async function forward(root,repoRoot,peers,{remoteCall=remote,send}={}){
   const stores=await bindings(root,repoRoot),local=inventory(root,stores);
-  const results=await Promise.all(peers.map(async peer=>{try{return {ok:true,...await forwardPeer({root,stores,local,peer})};}catch{return {ok:false,transferred:0,bytes:0};}}));
-  return {ok:results.every(r=>r.ok),peers:results.length,verified:results.filter(r=>r.ok).length,failed:results.filter(r=>!r.ok).length,transferred:results.reduce((n,r)=>n+r.transferred,0),bytes:results.reduce((n,r)=>n+r.bytes,0),objects:local.objects.length,refs:local.refs.length};
+  const results=await Promise.all(peers.map(async (peer,index)=>{
+    let phase='validate_peer';
+    try{return {peer_index:index,ok:true,...await forwardPeer({root,stores,local,peer,remoteCall,send,onPhase:p=>{phase=p;}})};}
+    catch(error){return {peer_index:index,ok:false,phase,reason:replicaFailure(error),transferred:0,bytes:0};}
+  }));
+  return {ok:results.every(r=>r.ok),peers:results.length,verified:results.filter(r=>r.ok).length,failed:results.filter(r=>!r.ok).length,transferred:results.reduce((n,r)=>n+r.transferred,0),bytes:results.reduce((n,r)=>n+r.bytes,0),objects:local.objects.length,refs:local.refs.length,
+    failures:results.filter(r=>!r.ok).map(({peer_index,phase,reason})=>({peer_index,phase,reason}))};
 }
 async function main(){
   const [op,root,repoRoot,arg]=process.argv.slice(2);if(!path.isAbsolute(root)||!path.isAbsolute(repoRoot))throw Error('absolute_paths_required');

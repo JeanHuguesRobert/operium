@@ -24,6 +24,6 @@ export async function runScheduledHeartbeat({env=process.env,args=[]}={}){
     const peers=JSON.parse(peersJson||'[]');if(!Array.isArray(peers)||peers.length<1||peers.length>8||new Set(peers.map(p=>p.host)).size!==peers.length)return fail('artifact_replica_peers_invalid');
     const {forward}=await import(pathToFileURL(path.join(scripts,'artifact-replica.mjs')).href);
     const r=await forward(root,repoRoot,peers);
-    return {ok:r.ok,exitCode:r.ok?0:1,error:r.ok?null:'artifact_replication_incomplete',detail:{peers:r.peers,verified:r.verified,failed:r.failed,transferred:r.transferred,bytes:r.bytes,objects:r.objects,refs:r.refs}};
+    return {ok:r.ok,exitCode:r.ok?0:1,error:r.ok?null:'artifact_replication_incomplete',detail:{peers:r.peers,verified:r.verified,failed:r.failed,transferred:r.transferred,bytes:r.bytes,objects:r.objects,refs:r.refs,failures:r.failures}};
   }catch{return fail('artifact_backup_failed');}
 }
