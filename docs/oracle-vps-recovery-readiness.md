@@ -8,7 +8,7 @@ lifecycle_state: working
 update_policy: UP-DEFAULT-REVIEWED
 language: en
 license: CC BY-SA 4.0
-last_modified_at: 2026-11-01
+last_modified_at: 2026-12-24
 canonical_url: https://github.com/JeanHuguesRobert/operium/blob/main/docs/oracle-vps-recovery-readiness.md
 ---
 
@@ -159,6 +159,25 @@ The **outbound Bootstrap MCP is independently required** as an SSH-free, public-
 - Oracle Agent log reports `runcommand` and `gomon` `Enable/running`; `oci-osmh` `Disable/notStarted`.
 - Local `oci` CLI not found (not required for Oracle Cloud Shell).
 - **Still unverified:** IAM, actual Cloud Shell serial connection, GRUB/recovery login, OCI console history, a real OCI-side Run Command, and visible OCI metrics. No reboot or service changes were performed in this local audit.
+
+## Fracta2 maintenance checkpoint — 2026-12-24
+
+This supersedes the unknown **interactive serial access** in the November baseline, not its other unverified items. The Principal opened an independent Oracle Cloud Shell console session and reported `hostname=fracta2`, `tty=/dev/ttyAMA0`, `sudo id -u=0`, `uname -r=7.0.0-1013-oracle`. The local readiness check also passed 9/9. Administrative guest serial access is tested; GRUB interaction, actual OCI Run Command and volume restore remain untested. Evidence: [Operium #77 pre-reboot receipt](https://github.com/JeanHuguesRobert/operium/issues/77#issuecomment-8034761440).
+
+**Before the next reboot:** Ubuntu 24.04 noble, not a distribution upgrade. Installed candidate kernel 7.0.0-1020-oracle, previous 1013 and both initramfs retained. The currently declared GRUB settings include hidden menu and zero timeout, with cloud-image override `GRUB_TERMINAL=console`. Retaining a kernel is not proof of an accessible fallback. Inspect the generated configuration as root and the effective cloud-image overrides. Prepare and validate a visible boot menu and an appropriate console output path if needed; do not assume guest ttyAMA0 names are GRUB serial port names. Back up the configuration before any owner-authorized change, validate generated configuration, and observe actual boot via OCI. Do not remove the previous kernel or install 1021 in this maintenance increment.
+
+**Separate disk recovery from Cognitive Backup.** [Corpus replication topology](corpus-replication-topology.md) and [Operium #21](https://github.com/JeanHuguesRobert/operium/issues/21) describe incremental logical replication, not a full VM backup. ONA receipts observed on 24 December: 07:19Z Git fetch 22/22, no blocks; 08:31Z issue archive 21 repositories, 852 issues, 4869 comments, no failure; 12:51Z artifact forwarding 2/2 peers verified, 913 objects and 98 references. These attest their actual scopes, not a complete reconstruction of local databases, secrets, browser profiles, OS or every Git object. Root filesystem, `/var/lib/cogentia` and `/srv/cogentia` are on the same filesystem at observation. The APT source backup is local, not an independent machine backup.
+
+**Owner-side disaster gate:** from an independent workstation, open OCI Console, select Fracta2 and its attached boot volume, inspect existing Boot Volume Backups. Record backup availability, completion time, scope and location without publishing OCIDs. If no suitable recent recoverable backup exists, create an owner-authorized boot volume backup and wait for its Available state before rebooting; identify separate attached volumes if any and their protection. Check provider cost/retention. A live volume backup is generally crash-consistent, not proof of application-consistent recovery or a tested restore. Do not delete the original volume. Keep the public GitHub runbook accessible independently of Fracta2.
+
+Recovery sequence, in increasing order of intervention:
+
+1. Guest boots but network/services fail: use the tested OCI serial login and sudo; inspect `uname -r`, `systemctl --failed`, `systemctl is-active ssh.socket tailscaled.service`, `journalctl -b -p err`. Repair only the failing component. Compare to the pre-reboot baseline (one already-failed RFB projection).
+2. New kernel fails: use the visible GRUB Advanced options menu, choose the retained 7.0.0-1013-oracle entry if reachable. Confirm `uname -r` before any persistent boot-default change. If GRUB is inaccessible, use OCI recovery rather than repeated blind reboots.
+3. Guest cannot boot or repair: use OCI console history and the official boot-volume rescue procedure linked below. Recover using a compatible ARM64 helper in the same availability domain; retain original volume and use a restored backup or controlled offline repair as appropriate. Restore to a separate volume first where possible; actual restore not yet qualified. Never terminate the original instance or delete its boot volume as a first recovery action.
+4. Node loss: rebuild from versioned provisioning and verified replicated Corpus/artifacts, recover additional operational data from independently available backups. Verify keys/configuration and actual functionality separately; do not infer full recovery from Git checkout or process liveness.
+
+Before normal reboot, capture active services, boot identity and existing failures; close browser work cleanly and respect shutdown inhibitors. After reboot, verify new boot identity, kernel, SSH/Tailscale, Caddy, browser HTTP+WebSocket, ONA, MCP, consent, Cogentia, WhatsApp and Magistral; compare actual startup revisions and pending work against receipts. Do not replay ambiguous effects blindly. No further package upgrade until recovery is qualified. This checkpoint does not itself authorize any privileged action or attest an OCI backup.
 
 ## Gate before distribution upgrades and rescue plan
 
