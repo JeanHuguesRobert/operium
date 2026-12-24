@@ -452,3 +452,15 @@ test('a healthy current target needs one observation, not a second remote round 
  assert.equal(reconcileLivingMcp(g.adapter).state,'source_sync_blocked');
  assert.deepEqual(g.calls,['sync']);
 });
+
+test('native Inox test additions require the same positive experimental qualification',async()=>{
+ const {inoxNativeTestAdditionsOnlyManifestChange:eligible}=await import('./ops/mainline-convergence.js');
+ const m={scripts:{build:'tsc',test:'node test.js'},dependencies:{fixture:'1'}};
+ const a={...m,scripts:{...m.scripts,'test:native-malloc-boundary':'node scripts/test-native-malloc-boundary.js','test:native-arena-checks':'node scripts/test-native-arena-checks.js'}};
+ const check=x=>eligible(JSON.stringify(m),JSON.stringify(x));
+ assert.equal(check(a),true);
+ assert.equal(check(m),false);
+ for(const x of [{...a,dependencies:{fixture:'2'}},{...a,scripts:{...a.scripts,preinstall:'other'}},
+  {...a,scripts:{...a.scripts,test:'changed'}},{...a,scripts:{...a.scripts,'test:native-arena-checks':'other'}}])
+  assert.equal(check(x),false);
+});

@@ -276,6 +276,23 @@ export function inoxHistoricalBuildOnlyManifestChange(before,after){
   return isDeepStrictEqual(a,b);
  }catch{return false;}
 }
+// Native qualification commands are not consumed by the experimental JS
+// runtime. Allow only these two exact additions, never changes to existing
+// scripts, lifecycle hooks, package semantics or the installed lock.
+export function inoxNativeTestAdditionsOnlyManifestChange(before,after){
+ try{
+  const a=JSON.parse(before),b=JSON.parse(after);
+  if(![a,b].every(v=>v&&v.scripts&&typeof v.scripts==='object'&&!Array.isArray(v.scripts)))return false;
+  let added=0;
+  for(const name of ['native-malloc-boundary','native-arena-checks']){
+   const key='test:'+name;
+   if(!Object.hasOwn(a.scripts,key)&&b.scripts[key]==='node scripts/test-'+name+'.js'){
+    delete b.scripts[key];added++;
+   }
+  }
+  return added>0&&isDeepStrictEqual(a,b);
+ }catch{return false;}
+}
 const inoxExperimentalRoots=Object.freeze(['experiments/javascript-inox','tools/inox-image','package-lock.json']);
 export function livingPreparationKind(name,paths,{copCoreTestOnly=false,cogentiaRoutingTestOnly=false,inoxHistoricalBuildOnly=false}={}){
  // The public standalone console has its own npm graph and static
@@ -287,7 +304,7 @@ export function livingPreparationKind(name,paths,{copCoreTestOnly=false,cogentia
    !(name==='inseme'&&copCoreTestOnly&&p==='packages/cop-core/package.json')&&
    !(name==='cogentia'&&cogentiaRoutingTestOnly&&p==='package.json'));
  if(!required.length)return 'none';
- // Only the identified historical build adapter and its two script entries
+ // Only the identified native build/test-only manifest deltas
  // are eligible. The experimental resource trees and lock must be equal;
  // the adapter checks those before setting inoxHistoricalBuildOnly.
  if(name==='Inox'&&inoxHistoricalBuildOnly&&required.every(p=>
@@ -522,8 +539,10 @@ function preparationForRevision(name,from,to,consumer){
    run('git',['-C',repo,'show',to+':package.json']));
  let inoxHistoricalBuildOnly=false;
  if(name==='Inox'&&['mcp','ona'].includes(consumer)&&paths.includes('package.json')&&
-   inoxHistoricalBuildOnlyManifestChange(run('git',['-C',repo,'show',from+':package.json']),
-     run('git',['-C',repo,'show',to+':package.json']))){
+   (inoxHistoricalBuildOnlyManifestChange(run('git',['-C',repo,'show',from+':package.json']),
+     run('git',['-C',repo,'show',to+':package.json']))||
+    inoxNativeTestAdditionsOnlyManifestChange(run('git',['-C',repo,'show',from+':package.json']),
+     run('git',['-C',repo,'show',to+':package.json'])))){
   const before=projectGitResourceSurface(repos,name,from,inoxExperimentalRoots);
   const after=projectGitResourceSurface(repos,name,to,inoxExperimentalRoots);
   inoxHistoricalBuildOnly=compareGitResourceSurfaces(before,after).sameResources;
