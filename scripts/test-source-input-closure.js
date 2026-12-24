@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {projectStaticSourceInputs,compareStaticSourceInputs} from '../lib/ops/source-input-closure.js';
+import {projectStaticSourceInputs,compareStaticSourceInputs,qualifyWorkspaceSourceLink} from '../lib/ops/source-input-closure.js';
 const revisions={a:'a'.repeat(40),b:'b'.repeat(40)};
 const entries=[{repo:'a',file:'src/start.js'}];
 const fixture={
@@ -40,4 +40,37 @@ test('JSON import attributes preserve resource identity rather than hiding data 
  assert.ok(a.edges.some(e=>e.kind==='static_json_import'&&e.to==='b/data.json'));
  assert.deepEqual(compareStaticSourceInputs(a,project({...files,'b/data.json':'{"v":2}'})).changed,['b/data.json']);
  assert.equal(a.executionClosureQualified,false);
+});
+
+const workspaceFixture=()=>{
+ const graph={resolved:{importers:{'packages/a':{dependencies:{'@x/b':{specifier:'workspace:*',version:'link:../b'}}}}},policy:{lockfileVersion:'9.0'}};
+ return {caller:{dependencies:{'@x/b':'workspace:*'}},importer:'packages/a',dependency:'@x/b',subpath:'./api',
+  committed:structuredClone(graph),installed:structuredClone(graph),
+  target:{directory:'packages/b',manifest:{name:'@x/b',exports:{'./api':'./src/api.js'}}},
+  observed:'packages/b/src/api.js'};
+};
+test('workspace source link requires manifest, exact lock edge, export and observed resolution',()=>{
+ const f=workspaceFixture();
+ assert.equal(qualifyWorkspaceSourceLink(f).file,'packages/b/src/api.js');
+ for(const change of [
+  f=>f.caller.dependencies['@x/b']='*',
+  f=>f.installed.resolved.importers['packages/a'].dependencies['@x/b'].version='link:../c',
+  f=>f.installed.policy.lockfileVersion='8.0',
+  f=>f.target.manifest.name='@x/c',
+  f=>f.target.manifest.exports['./api']={import:'./src/api.js'},
+  f=>f.observed='packages/b/src/other.js',
+  f=>{f.target.manifest.exports['./api']='./src/../other.js';f.observed='packages/b/other.js';}
+ ]){const x=workspaceFixture();change(x);assert.throws(()=>qualifyWorkspaceSourceLink(x),/source_closure_workspace_/);}
+ const main=workspaceFixture();main.subpath='.';main.target.manifest={name:'@x/b',main:'dist/index.js'};main.observed='packages/b/dist/index.js';
+ assert.equal(qualifyWorkspaceSourceLink(main).file,'packages/b/dist/index.js');
+});
+test('workspace source traversal retains generated output as a distinct boundary',()=>{
+ const files={...fixture,'a/src/start.js':"import '@x/b/api';"};
+ const run=(file)=>projectStaticSourceInputs({entries,revisions,read:(repo,p)=>
+  Object.hasOwn(files,repo+'/'+p)?Buffer.from(files[repo+'/'+p]):null,
+  resolveWorkspace:()=>({file,manifest:'package.json',importer:'src',dependency:'@x/b'})});
+ files['a/api.js']='export const x=1;';
+ const a=run('api.js');assert.equal(a.workspaceLinks.length,1);assert.ok(a.edges.some(e=>e.kind==='workspace_import'));
+ const b=run('dist/index.js');assert.equal(b.frontiers[0].reason,'workspace_generated_or_untracked');
+ assert.equal(b.executionClosureQualified,false);
 });
