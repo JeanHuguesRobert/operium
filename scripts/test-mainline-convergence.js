@@ -327,13 +327,13 @@ test('M3 static source evidence and explicit unresolved boundaries',()=>{
  assert.equal(result.status,0,result.stdout+'\n'+result.stderr);
 });
 
-test('explicit ONA baseline requalification uses current installed proof, never a historical delta or source sync',()=>{
+for(const key of ['ona','consent'])test(`explicit ${key} baseline requalification uses current installed proof, never a historical delta or source sync`,()=>{
  const fixture=({dirty=false,unsynced=false,unknown=false,advance=false,badReceipt=false}={})=>{
   const f=livingFixture({already:true,dep:true,advance,badReceipt});
   const h=f.adapter.health,inspect=f.adapter.inspect,observe=f.adapter.observe;
   let restarted=false;
-  f.adapter.inspect=()=>({...inspect(),WorkingDirectory:'/srv/cogentia/repos/operium'});
-  f.adapter.health=()=>({...h(),service:'operium-node-agent',node_id:'resource://fracta2',
+  f.adapter.inspect=()=>({...inspect(),WorkingDirectory:key==='ona'?'/srv/cogentia/repos/operium':'/srv/cogentia/repos/cogentia'});
+  f.adapter.health=()=>({...h(),service:key==='ona'?'operium-node-agent':'cogentia-jhn-consent',node_id:'resource://fracta2',
     source_at_startup:unknown?null:sources(restarted?b:a)});
   f.adapter.observe=()=>{const v=observe();if(dirty)v.Inox.dirty=true;if(unsynced)v.inseme.revision=a;return v;};
   const restart=f.adapter.restart;
@@ -343,27 +343,27 @@ test('explicit ONA baseline requalification uses current installed proof, never 
  };
  const opt={requalifyInstalledBaseline:true};
  const f=fixture();
- assert.equal(reconcileLivingMcp(f.adapter,'ona').state,'dependency_preparation_required');
+ assert.equal(reconcileLivingMcp(f.adapter,key).state,'dependency_preparation_required');
  assert.deepEqual(f.calls,[]);
- const r=reconcileLivingMcp(f.adapter,'ona',opt);
+ const r=reconcileLivingMcp(f.adapter,key,opt);
  assert.equal(r.ok,true);
  assert.equal(r.baseline_requalified,true);
  assert.deepEqual(r.previous_startup,sources(a));
  assert.deepEqual(f.calls,['baseline','preflight','restart']);
- assert.equal(reconcileLivingMcp(f.adapter,'ona',opt).state,'current');
+ assert.equal(reconcileLivingMcp(f.adapter,key,opt).state,'current');
  assert.deepEqual(f.calls,['baseline','preflight','restart']);
  for(const [args,state] of [[{dirty:true},'source_sync_blocked'],
   [{unsynced:true},'baseline_requalification_source_not_ready'],
   [{unknown:true},'baseline_requalification_not_admissible'],
   [{advance:true},'source_advanced']]){
   const g=fixture(args);
-  assert.equal(reconcileLivingMcp(g.adapter,'ona',opt).state,state);
+  assert.equal(reconcileLivingMcp(g.adapter,key,opt).state,state);
   assert.ok(!g.calls.includes('restart'),state);
   assert.ok(!g.calls.some(x=>x.startsWith('sync:')),state);
  }
  const g=fixture();
  g.adapter.qualifyBaseline=()=>({ok:true,kind:'current_baseline',revisions:vector(a)});
- assert.equal(reconcileLivingMcp(g.adapter,'ona',opt).state,'dependency_preparation_required');
+ assert.equal(reconcileLivingMcp(g.adapter,key,opt).state,'dependency_preparation_required');
  assert.deepEqual(g.calls,[]);
  const m=livingFixture();
  assert.equal(reconcileLivingMcp(m.adapter,'mcp',opt).state,'baseline_requalification_not_admissible');
