@@ -86,3 +86,22 @@ ssh -tt fracta2 'sudo python3 -B /srv/cogentia/repos/operium/scripts/hosted-rout
 This root-only interactive procedure generates five randomly chosen French words plus four digits, backs up Maguy's KasmVNC credential file, router registry and old initial credential under a private `/root/hosted-browser-credential-rotations/maguy-*` directory, writes the matching KasmVNC bcrypt account and private router registry atomically *per file*, updates the root-only initial-credential location, and checks direct KasmVNC + router HTTP 200. If one of the checks fails, it attempts to restore the original three files. It prints the new passphrase to the operator **only on successful acceptance**. No other account, Caddy fragment, browser profile or browser service is modified.
 
 Important: the three-file procedure is **not a filesystem transaction** (an abrupt power failure could leave an intermediate state). Restore original files from the private backup if needed. The new password is still not published; the owner should convey it privately to Maguy, then have her check her graphical session. Existing browser WebSocket connections are not forcibly terminated. The previous initial-credential value is no longer current after a successful rotation, but is preserved in the private backup.
+
+### Adaptive upstream authentication observation (#25, 2026-12-24)
+
+On an admitted HTTP or WebSocket request refused with upstream 401/403,
+`hosted-router auth_observation` records the request ID, process-local opaque
+target and registry generation (metadata of the registry actually opened),
+phase timings, concurrent admitted requests and one-minute host load.
+The next successful upstream response of the **same protocol** records the
+number of consecutive observed refusals and elapsed time. HTTP 200 is not
+WebSocket recovery; HTTP 200/101 are not proof of interactive desktop use.
+Only bounded in-memory incident correlation is added (128 entries); restarting
+the router resets correlation. Neither credentials, credential hashes, raw
+workspace IDs, URLs, headers, payloads nor keyboard/clipboard data are logged.
+The mechanism observes existing decisions; it does not retry, unlock or change
+authentication. The synthetic TLS fixture checks 401→200 and WS 401→101
+(independent channels), including privacy and unchanged HTTP/WS outcomes.
+KasmVNC's internal rejection reason and effective brute-force settings remain
+separate evidence to obtain through the authorized operator channel; the new
+router observations do not prove a blacklist or other root cause.

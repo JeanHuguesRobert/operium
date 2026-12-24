@@ -5,14 +5,23 @@ must remain private to the service administrator.
 """
 import base64
 import json
+import os
 from pathlib import Path
 import bcrypt
 
 class RegistryError(ValueError):
     pass
 
+def load_registry_snapshot(path):
+    # Metadata describes the same open file as the registry bytes, including
+    # during the normal atomic replacement of the registry.
+    with Path(path).open() as source:
+        data = json.load(source)
+        st = os.fstat(source.fileno())
+    return validate_registry(data), (st.st_dev, st.st_ino, st.st_mtime_ns, st.st_size)
+
 def load_registry(path):
-    return validate_registry(json.loads(Path(path).read_text()))
+    return load_registry_snapshot(path)[0]
 
 def validate_registry(data):
     if data.get('version') != 1 or not isinstance(data.get('workspaces'), list):

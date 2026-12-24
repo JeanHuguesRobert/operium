@@ -31,6 +31,8 @@ class Backend(BaseHTTPRequestHandler):
             return
         if self.headers.get('Authorization') != 'Basic '+base64.b64encode(b'tester:password').decode():
             self.send_response(401); self.send_header('Content-Length','0'); self.end_headers(); return
+        if self.path.startswith('/refuse'):
+            self.send_response(401); self.send_header('Content-Length','0'); self.end_headers(); return
         if self.headers.get('Upgrade','').lower() == 'websocket':
             if self.headers.get('Sec-WebSocket-Origin') != 'https://browser.fractavolta.com':
                 self.send_response(400); self.send_header('Content-Length','0'); self.end_headers(); return
@@ -97,6 +99,46 @@ class RouterIntegration(unittest.TestCase):
         self.assertNotIn(good,raw)
         self.assertNotIn('tester',raw)
         self.assertEqual(len({e['request_id'] for e in events}),len(events))
+    def test_transient_upstream_refusal_and_recovery(self):
+        base=f'http://127.0.0.1:{self.port}'
+        good='Basic '+base64.b64encode(b'tester:password').decode()
+        for _ in range(2):
+            with self.assertRaises(HTTPError) as ctx:
+                urlopen(Request(base+'/refuse?secret=fixture-private',headers={'Authorization':good}))
+            self.assertEqual(ctx.exception.code,401)
+        def ws(path):
+            with socket.create_connection(('127.0.0.1',self.port),timeout=5) as sock:
+                sock.sendall((f'GET {path} HTTP/1.1\r\nHost: localhost\r\nAuthorization: {good}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Origin: https://browser.fractavolta.com\r\n\r\n').encode())
+                head=b''
+                while b'\r\n\r\n' not in head:
+                    chunk=sock.recv(4096)
+                    if not chunk: break
+                    head+=chunk
+                return int(head.split(b' ',2)[1])
+        self.assertEqual(ws('/refuse-ws'),502)
+        self.assertEqual(urlopen(Request(base+'/',headers={'Authorization':good})).read(),b'test-backend')
+        self.assertEqual(ws('/websockify'),101)
+        for _ in range(40):
+            raw=self.log.read_text()
+            rows=[json.loads(line.split(' ',2)[2]) for line in raw.splitlines() if line.startswith('hosted-router auth_observation ')]
+            if len(rows)>=5: break
+            time.sleep(.025)
+        self.assertEqual(len(rows),5)
+        http=[x for x in rows if x['kind']=='http']
+        websocket=[x for x in rows if x['kind']=='websocket']
+        self.assertEqual([x['state'] for x in http],['upstream_auth_refused']*2+['upstream_response_recovered'])
+        self.assertEqual([x['consecutive_refusals'] for x in http],[1,2,2])
+        self.assertEqual([x['upstream_status'] for x in websocket],[401,101])
+        self.assertEqual([x['state'] for x in websocket],['upstream_auth_refused','upstream_response_recovered'])
+        self.assertEqual(len({x['target_ref'] for x in rows}),1)
+        self.assertEqual(len({x['registry_generation'] for x in rows}),1)
+        for x in rows:
+            self.assertGreaterEqual(x['active_at_admission'],1)
+            self.assertIn('router_auth',x['stage_ms'])
+            self.assertIn('upstream_headers',x['stage_ms'])
+        for private in (good,'fixture-private','tester','password','demo'):
+            self.assertNotIn(private,raw)
+
     def test_http_streaming_over_old_16mib_ceiling(self):
         url=f'http://127.0.0.1:{self.port}/large'
         auth='Basic '+base64.b64encode(b'tester:password').decode()
