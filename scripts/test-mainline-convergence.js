@@ -399,3 +399,33 @@ test('historical Inox build delta requires positive experimental preparation, no
   if(valid)assert.ok(f.calls.indexOf('prepare')<f.calls.indexOf('preflight'));
  }
 });
+
+
+test('a healthy current target needs one observation, not a second remote round trip',()=>{
+ for(const [key,root,health] of [
+  ['mcp','/srv/cogentia/repos/cogentia',{ok:true,mcp:'cogentia-mcp'}],
+  ['consent','/srv/cogentia/repos/cogentia',{ok:true,service:'cogentia-jhn-consent'}],
+  ['ona','/srv/cogentia/repos/operium',{ok:true,service:'operium-node-agent',node_id:'resource://fracta2'}]
+ ]){
+  const f=livingFixture({already:true}),counts={observe:0,desired:0,health:0,inspect:0};
+  const inspect=f.adapter.inspect,h=f.adapter.health;
+  f.adapter.inspect=()=>({...inspect(),WorkingDirectory:root});
+  f.adapter.health=()=>({...health,source_at_startup:h().source_at_startup});
+  for(const name of Object.keys(counts)){
+   const fn=f.adapter[name];f.adapter[name]=()=>{counts[name]++;return fn();};
+  }
+  assert.equal(reconcileLivingMcp(f.adapter,key).state,'current');
+  assert.deepEqual(counts,{observe:1,desired:1,health:1,inspect:1});
+  assert.deepEqual(f.calls,[]);
+ }
+ const f=livingFixture({already:true}),h=f.adapter.health;
+ let healthReads=0;
+ f.adapter.health=()=>({...h(),ok:++healthReads>1});
+ assert.equal(reconcileLivingMcp(f.adapter).state,'current');
+ assert.equal(healthReads,2);assert.deepEqual(f.calls,[]);
+ const g=livingFixture({already:true});
+ g.adapter.desired=()=>({...vector(b),Inox:a});
+ g.adapter.sync=()=>{g.calls.push('sync');return {status:'BLOCKED'};};
+ assert.equal(reconcileLivingMcp(g.adapter).state,'source_sync_blocked');
+ assert.deepEqual(g.calls,['sync']);
+});

@@ -452,6 +452,11 @@ export function reconcileLivingMcp(a,key='mcp',{recoverUnknownStartup=false,requ
    prepared.push(proof);
   }catch(e){return finish('dependency_preparation_required',false,{error:String(e.message).split('\n')[0].slice(0,200)});}
  }else{
+ // A complete, healthy current observation has no effect to fence.
+ // Do not repeat remote Git queries for a no-op. Divergent sources and
+ // unhealthy processes still follow the ordinary re-observation path.
+ if(!plan.changed.length&&!plan.sync.length&&target.healthy(h))
+  return finish('current',true);
  // Check dependency-affecting changes before advancing any checkout.
  const preparation=(name,from,to)=>a.preparationKind?a.preparationKind(name,from,to):
   a.needsPreparation(name,from,to)?'unsupported':'none';
