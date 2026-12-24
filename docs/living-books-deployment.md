@@ -675,3 +675,28 @@ No other DNS record was changed. Credentials were not printed.
 No Mémoires origin or Caddy fragments exist yet. DNS_VERIFIED is not
 LIVE_VERIFIED. Next: prepare a working static release through the
 existing Factory and generic origin activation, then verify HTTPS.
+
+### 2026-12-24 — Mémoires LIVE_VERIFIED
+
+The Principal ran the prepared owner activation at 08:35 UTC. The
+initial working release is active at `/srv/www/memoires/current`.
+Canonical source c20f01a5434f5a1e1f99cc99977360b8ba77a15a; pinned
+Factory d6ac5f6bf27c8d7810b7f71066044eb346adaa1d; local compute
+BUILD_VERIFIED for 16 books. The owner installed the two exact Mémoires
+Caddy fragments and validated/reloaded Caddy. Independent normal
+verification hct_e11f754f-5fee-41dd-83d8-e763991dc03f:
+LIVE_VERIFIED, 22/22 public HTTPS files byte-identical to the release
+receipt; durable receipt persisted at
+`/var/lib/cogentia/state/living-book-resource-receipts/une-vie-parmi-les-possibles-site-618b4815b20eceb14cbf47e44bf6ec74c9949f1804da59f24610a46e7bdad6bc/receipt.json`.
+SHA256 cc7b8cef443c7376e57a414718ad69e50ac7aeae743342ba24bad76784f115b5.
+Root, HTML, PDF, EPUB, contribution, resources and tract routes HTTP 200.
+Certificate SAN memoires.baronsmariani.org, validity 2026-12-24 to
+2027-03-24. Corti, PrivAI, Capable, Corsica2038, Museum and JHN root
+routes also HTTP 200. Caddy formatting and automatic-redirect warnings
+did not prevent valid configuration or verified HTTPS. No global
+formatting/configuration changes made by agent.
+
+Working edition n1 (3Code 3P1-PQE-PQ8) is not frozen. The separately
+prepared anniversary package remains in staging until its intended
+2026-12-25 freeze. Recurrent publication owner enrollment is a distinct
+pending act; no new authority inferred from the initial activation.
