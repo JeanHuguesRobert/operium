@@ -244,13 +244,24 @@ export function livingPreparationRequired(paths){
 // A source-only COP Core build is a derived resource, not a release.
 // Changes to manifests, compiler configuration or any other build input
 // still require their own package-manager qualification.
-export function copCoreTestOnlyManifestChange(before,after){
+function testScriptOnlyManifestChange(before,after,script){
  try{
   const a=JSON.parse(before),b=JSON.parse(after);
-  if(typeof a.scripts?.test!=='string'||typeof b.scripts?.test!=='string')return false;
-  delete a.scripts.test;delete b.scripts.test;
+  if(![a,b].every(v=>v&&typeof v==='object'&&!Array.isArray(v)&&
+   v.scripts&&typeof v.scripts==='object'&&!Array.isArray(v.scripts)&&
+   Object.hasOwn(v.scripts,script)&&typeof v.scripts[script]==='string'))return false;
+  delete a.scripts[script];delete b.scripts[script];
   return isDeepStrictEqual(a,b);
  }catch{return false;}
+}
+export function copCoreTestOnlyManifestChange(before,after){
+ return testScriptOnlyManifestChange(before,after,'test');
+}
+// Cogentia #308 / Operium #87: this specific CI-only command is invoked by
+// the test suite, not by runtime installation, preparation or startup.
+// Do not exempt arbitrary test:* names or any lifecycle/build entry.
+export function cogentiaRoutingTestOnlyManifestChange(before,after){
+ return testScriptOnlyManifestChange(before,after,'test:continuation-routing-core');
 }
 // Historical compiler scripts are not the experimental JS runtime used by
 // MCP/ONA. Preserve all other package semantics, including lifecycle scripts.
@@ -266,14 +277,15 @@ export function inoxHistoricalBuildOnlyManifestChange(before,after){
  }catch{return false;}
 }
 const inoxExperimentalRoots=Object.freeze(['experiments/javascript-inox','tools/inox-image','package-lock.json']);
-export function livingPreparationKind(name,paths,{copCoreTestOnly=false,inoxHistoricalBuildOnly=false}={}){
+export function livingPreparationKind(name,paths,{copCoreTestOnly=false,cogentiaRoutingTestOnly=false,inoxHistoricalBuildOnly=false}={}){
  // The public standalone console has its own npm graph and static
  // build. Neither MCP, Consent nor ONA loads these two manifests.
  // Its dependency preparation belongs to the console, not this worker.
  const independentConsole=name==='operium'?
   new Set(['apps/console/package.json','apps/console/package-lock.json']):new Set();
  const required=paths.filter(p=>!independentConsole.has(p)&&livingPreparationRequired([p])&&
-   !(name==='inseme'&&copCoreTestOnly&&p==='packages/cop-core/package.json'));
+   !(name==='inseme'&&copCoreTestOnly&&p==='packages/cop-core/package.json')&&
+   !(name==='cogentia'&&cogentiaRoutingTestOnly&&p==='package.json'));
  if(!required.length)return 'none';
  // Only the identified historical build adapter and its two script entries
  // are eligible. The experimental resource trees and lock must be equal;
@@ -505,6 +517,9 @@ function preparationForRevision(name,from,to,consumer){
  const copCoreTestOnly=name==='inseme'&&paths.includes(manifest)&&copCoreTestOnlyManifestChange(
    run('git',['-C',repo,'show',from+':'+manifest]),
    run('git',['-C',repo,'show',to+':'+manifest]));
+ const cogentiaRoutingTestOnly=name==='cogentia'&&paths.includes('package.json')&&cogentiaRoutingTestOnlyManifestChange(
+   run('git',['-C',repo,'show',from+':package.json']),
+   run('git',['-C',repo,'show',to+':package.json']));
  let inoxHistoricalBuildOnly=false;
  if(name==='Inox'&&['mcp','ona'].includes(consumer)&&paths.includes('package.json')&&
    inoxHistoricalBuildOnlyManifestChange(run('git',['-C',repo,'show',from+':package.json']),
@@ -513,7 +528,7 @@ function preparationForRevision(name,from,to,consumer){
   const after=projectGitResourceSurface(repos,name,to,inoxExperimentalRoots);
   inoxHistoricalBuildOnly=compareGitResourceSurfaces(before,after).sameResources;
  }
- return livingPreparationKind(name,paths,{copCoreTestOnly,inoxHistoricalBuildOnly});
+ return livingPreparationKind(name,paths,{copCoreTestOnly,cogentiaRoutingTestOnly,inoxHistoricalBuildOnly});
 }
 async function livingAdapters(target=livingTargets.mcp){
  const {observeMcpSources}=await import(pathToFileURL(path.join(canonicalMcp,'scripts/lib/mcp-source-observation.js')).href);

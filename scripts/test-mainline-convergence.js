@@ -316,6 +316,29 @@ test('test-only COP Core manifest edit does not manufacture a dependency change'
  assert.equal(livingPreparationKind('inseme',[p[0]],{copCoreTestOnly:true}),'none');
 });
 
+test('Cogentia routing-test-only manifest delta does not require dependency preparation (#87)',async()=>{
+ const {cogentiaRoutingTestOnlyManifestChange,livingPreparationKind}=await import('./ops/mainline-convergence.js');
+ const key='test:continuation-routing-core';
+ const baseline={name:'cogentia',scripts:{[key]:'node routing.js',test:'pnpm '+key,postinstall:'node prepare.js',build:'tsc'},dependencies:{x:'1'}};
+ const changed={...baseline,scripts:{...baseline.scripts,[key]:'node routing.js && node diagnostic.js'}};
+ const classify=x=>cogentiaRoutingTestOnlyManifestChange(JSON.stringify(baseline),JSON.stringify(x));
+ assert.equal(classify(changed),true);
+ for(const x of [{...changed,dependencies:{x:'2'}},{...changed,scripts:{...changed.scripts,postinstall:'other'}},
+  {...changed,scripts:{...changed.scripts,build:'other'}},{...changed,scripts:{...changed.scripts,test:'other'}},
+  {...changed,scripts:{...changed.scripts,'test:other':'other'}},{...changed,scripts:{...changed.scripts,[key]:null}},
+  {...changed,scripts:{}},null])assert.equal(classify(x),false);
+ assert.equal(cogentiaRoutingTestOnlyManifestChange('{}','{}'),false);
+ assert.equal(cogentiaRoutingTestOnlyManifestChange('invalid',JSON.stringify(changed)),false);
+ const opt={cogentiaRoutingTestOnly:true};
+ assert.equal(livingPreparationKind('cogentia',['package.json','scripts/check-continuation-acp-capability.js']), 'unsupported');
+ assert.equal(livingPreparationKind('cogentia',['package.json','scripts/check-continuation-acp-capability.js'],opt), 'none');
+ assert.equal(livingPreparationKind('cogentia',['package.json','pnpm-lock.yaml'],opt), 'pnpm_prepared');
+ assert.equal(livingPreparationKind('cogentia',['package.json','.npmrc'],opt), 'unsupported');
+ assert.equal(livingPreparationKind('cogentia',['package.json','scripts/build-extra.js'],opt), 'unsupported');
+ assert.equal(livingPreparationKind('operium',['package.json'],opt),'unsupported');
+ assert.equal(livingPreparationKind('inseme',['package.json'],opt),'unsupported');
+});
+
 // M3 consumer lock evidence: part of the existing convergence suite.
 import './test-pnpm-consumer-closure.js';
 
