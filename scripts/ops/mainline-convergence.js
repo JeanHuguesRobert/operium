@@ -7,6 +7,7 @@ import {lstatSync,existsSync,readFileSync,realpathSync,mkdirSync,symlinkSync,wri
 import path from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import {parseAllDocuments} from 'yaml';
+import {projectGitResourceSurface,compareGitResourceSurfaces,observeGitResourceWorktree} from '../../lib/ops/source-input-closure.js';
 const base='/srv/cogentia/releases/mcp-cogentia';
 const repos='/srv/cogentia/repos';
 const sha=/^[a-f0-9]{40}$/;
@@ -251,7 +252,21 @@ export function copCoreTestOnlyManifestChange(before,after){
   return isDeepStrictEqual(a,b);
  }catch{return false;}
 }
-export function livingPreparationKind(name,paths,{copCoreTestOnly=false}={}){
+// Historical compiler scripts are not the experimental JS runtime used by
+// MCP/ONA. Preserve all other package semantics, including lifecycle scripts.
+// This is only an eligibility test for a positive installed-resource proof.
+export function inoxHistoricalBuildOnlyManifestChange(before,after){
+ try{
+  const a=JSON.parse(before),b=JSON.parse(after);
+  if(![a,b].every(v=>v&&v.scripts&&typeof v.scripts==='object'&&
+    !Array.isArray(v.scripts)&&typeof v.scripts.build==='string'&&
+    (!Object.hasOwn(v.scripts,'build:instrumented')||typeof v.scripts['build:instrumented']==='string')))return false;
+  for(const v of [a,b]){delete v.scripts.build;delete v.scripts['build:instrumented'];}
+  return isDeepStrictEqual(a,b);
+ }catch{return false;}
+}
+const inoxExperimentalRoots=Object.freeze(['experiments/javascript-inox','tools/inox-image','package-lock.json']);
+export function livingPreparationKind(name,paths,{copCoreTestOnly=false,inoxHistoricalBuildOnly=false}={}){
  // The public standalone console has its own npm graph and static
  // build. Neither MCP, Consent nor ONA loads these two manifests.
  // Its dependency preparation belongs to the console, not this worker.
@@ -260,6 +275,11 @@ export function livingPreparationKind(name,paths,{copCoreTestOnly=false}={}){
  const required=paths.filter(p=>!independentConsole.has(p)&&livingPreparationRequired([p])&&
    !(name==='inseme'&&copCoreTestOnly&&p==='packages/cop-core/package.json'));
  if(!required.length)return 'none';
+ // Only the identified historical build adapter and its two script entries
+ // are eligible. The experimental resource trees and lock must be equal;
+ // the adapter checks those before setting inoxHistoricalBuildOnly.
+ if(name==='Inox'&&inoxHistoricalBuildOnly&&required.every(p=>
+   p==='package.json'||p==='scripts/build-instrumentation.mjs'))return 'inox_experimental_prepared';
  // A root lock-only update may be qualified against an already prepared
  // canonical installation. This is not permission to install packages.
  if(name==='cogentia'&&required.every(p=>p==='pnpm-lock.yaml'))return 'pnpm_prepared';
@@ -437,7 +457,7 @@ export function reconcileLivingMcp(a,key='mcp',{recoverUnknownStartup=false,requ
   a.needsPreparation(name,from,to)?'unsupported':'none';
  const need=plan.changed.filter(name=>{
   const kind=preparation(name,h.source_at_startup[name].revision,desired[name]);
-  return kind==='unsupported'||(kind==='pnpm_prepared'&&plan.sync.includes(name));
+  return kind==='unsupported'||(['pnpm_prepared','inox_experimental_prepared'].includes(kind)&&plan.sync.includes(name));
  });
  if(need.length)return finish('dependency_preparation_required',false,{blocked:need});
  for(const name of plan.sync){
@@ -473,14 +493,22 @@ export function reconcileLivingMcp(a,key='mcp',{recoverUnknownStartup=false,requ
  const ok=receipt.ok===true&&receipt.new_pid===observed.MainPID&&observed.MainPID!==before.MainPID&&livingUnitValid(observed,target)&&plan.state==='current';
  return finish(ok?'verified':receipt.ok===true?'observation_failed':receipt.state||'observation_failed',ok,{...(recovering?{previous_startup:'unknown',startup_recovery:true}:{}),...(requalified?{baseline_requalified:true,previous_startup:hBefore}:{}),receipt:receipt.request_id??null,error:receipt.error??null,...(prepared.length?{preparation:prepared}:{})});
 }
-function preparationForRevision(name,from,to){
+function preparationForRevision(name,from,to,consumer){
  const repo=path.join(repos,name);
  const paths=run('git',['-C',repo,'diff','--name-only','-z','--no-renames',from,to]).split('\0').filter(Boolean);
  const manifest='packages/cop-core/package.json';
  const copCoreTestOnly=name==='inseme'&&paths.includes(manifest)&&copCoreTestOnlyManifestChange(
    run('git',['-C',repo,'show',from+':'+manifest]),
    run('git',['-C',repo,'show',to+':'+manifest]));
- return livingPreparationKind(name,paths,{copCoreTestOnly});
+ let inoxHistoricalBuildOnly=false;
+ if(name==='Inox'&&['mcp','ona'].includes(consumer)&&paths.includes('package.json')&&
+   inoxHistoricalBuildOnlyManifestChange(run('git',['-C',repo,'show',from+':package.json']),
+     run('git',['-C',repo,'show',to+':package.json']))){
+  const before=projectGitResourceSurface(repos,name,from,inoxExperimentalRoots);
+  const after=projectGitResourceSurface(repos,name,to,inoxExperimentalRoots);
+  inoxHistoricalBuildOnly=compareGitResourceSurfaces(before,after).sameResources;
+ }
+ return livingPreparationKind(name,paths,{copCoreTestOnly,inoxHistoricalBuildOnly});
 }
 async function livingAdapters(target=livingTargets.mcp){
  const {observeMcpSources}=await import(pathToFileURL(path.join(canonicalMcp,'scripts/lib/mcp-source-observation.js')).href);
@@ -489,18 +517,40 @@ async function livingAdapters(target=livingTargets.mcp){
  const observe=()=>observeMcpSources(canonicalMcp,undefined,{consumer});
  return {observe,desired:livingDesired,inspect:()=>inspectLivingUnit(target),health:()=>livingHealth(target),
   sync:(name,expected)=>syncExistingRepo(path.join(repos,name),{apply:true,beforeMerge:({initial,remote})=>
-   remote===expected&&['none','cop_core_build'].includes(preparationForRevision(name,initial,remote))}),
+   remote===expected&&['none','cop_core_build'].includes(preparationForRevision(name,initial,remote,consumer))}),
   preparationKind:(name,from,to)=>{
    if(from===to)return 'none';
    // Remote observation may precede the local fetch. Fetch only Git objects,
    // never an archive; the checked branch still supplies the desired tip.
    try{run('git',['-C',path.join(repos,name),'cat-file','-e',to+'^{commit}']);}
    catch{fetchPublished(name,livingBranches[name],to);}
-   return preparationForRevision(name,from,to);
+   return preparationForRevision(name,from,to,consumer);
   },
   prepare:(name,expected,kind)=>{
    if(name==='cogentia'&&kind==='pnpm_prepared')
     return prepareInstalledPnpm(expected,observe,livingDesired);
+   if(name==='Inox'&&kind==='inox_experimental_prepared'&&['mcp','ona'].includes(consumer)){
+    const check=()=>{
+     const state=observe().Inox;
+     if(state?.revision!==expected||state.branch!==livingBranches.Inox||
+        state.execution_dirty!==false||livingDesired().Inox!==expected)
+      throw Error('inox_source_advanced');
+    };
+    check();
+    const resources=()=>observeGitResourceWorktree(repos,name,expected,[...inoxExperimentalRoots,'package.json']);
+    const before=resources();
+    if(!before.matchesCommittedResources||!before.headMatchesRevision)
+     throw Error('inox_experimental_resources_not_qualified');
+    const packages=qualifyInstalledNpm(path.join(repos,name));
+    // Exercise the experimental runtime, not the historical npm build.
+    run(process.execPath,['--test','experiments/javascript-inox/graph-chain.test.mjs',
+      'tools/inox-image/test.mjs'],{cwd:path.join(repos,name),timeout:30000});
+    const after=resources();
+    if(!isDeepStrictEqual(before,after))throw Error('inox_experimental_resources_advanced');
+    check();
+    return {ok:true,kind,source:expected,packages,resource_surface_sha256:after.surface_sha256,
+      files:after.files,historical_build_qualified:false};
+   }
    if(name!=='inseme'||kind!=='cop_core_build')throw Error('unsupported_dependency_preparation');
    return prepareCopCore(expected,observe,livingDesired);
   },

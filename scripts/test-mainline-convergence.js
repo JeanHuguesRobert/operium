@@ -368,3 +368,34 @@ test('explicit ONA baseline requalification uses current installed proof, never 
  const m=livingFixture();
  assert.equal(reconcileLivingMcp(m.adapter,'mcp',opt).state,'baseline_requalification_not_admissible');
 });
+
+
+test('historical Inox build delta requires positive experimental preparation, not a manifest exemption',async()=>{
+ const {inoxHistoricalBuildOnlyManifestChange,livingPreparationKind}=await import('./ops/mainline-convergence.js');
+ const m={type:'module',main:'builds/inox.js',scripts:{build:'tsc',test:'node test.js'},devDependencies:{typescript:'7.0.2'}};
+ const after={...m,scripts:{...m.scripts,build:'tsc && node scripts/build-instrumentation.mjs','build:instrumented':'tsc --outDir builds/instrumented'}};
+ const compare=x=>inoxHistoricalBuildOnlyManifestChange(JSON.stringify(m),JSON.stringify(x));
+ assert.equal(compare(after),true);
+ for(const x of [{...after,type:'commonjs'},{...after,devDependencies:{typescript:'8.0.0'}},
+  {...after,scripts:{...after.scripts,prebuild:'other'}},{...after,scripts:{...after.scripts,test:'changed'}}])
+  assert.equal(compare(x),false);
+ const p=['package.json','scripts/build-instrumentation.mjs','lib/inox.ts'];
+ assert.equal(livingPreparationKind('Inox',p),'unsupported');
+ assert.equal(livingPreparationKind('Inox',p,{inoxHistoricalBuildOnly:true}),'inox_experimental_prepared');
+ assert.equal(livingPreparationKind('Inox',[...p,'package-lock.json'],{inoxHistoricalBuildOnly:true}),'unsupported');
+ const blocked=livingFixture();
+ blocked.adapter.preparationKind=n=>n==='Inox'?'inox_experimental_prepared':'none';
+ assert.equal(reconcileLivingMcp(blocked.adapter).state,'dependency_preparation_required');
+ assert.deepEqual(blocked.calls,[]);
+ for(const valid of [false,true]){
+  const f=livingFixture(),observe=f.adapter.observe;
+  f.adapter.observe=()=>({...observe(),Inox:{...observe().Inox,revision:b}});
+  f.adapter.preparationKind=n=>n==='Inox'?'inox_experimental_prepared':'none';
+  f.adapter.prepare=(name,source,kind)=>{assert.equal(name,'Inox');f.calls.push('prepare');
+   return {ok:valid,source,kind};};
+  const r=reconcileLivingMcp(f.adapter);
+  assert.equal(r.ok,valid);
+  assert.equal(f.calls.includes('restart'),valid);
+  if(valid)assert.ok(f.calls.indexOf('prepare')<f.calls.indexOf('preflight'));
+ }
+});
