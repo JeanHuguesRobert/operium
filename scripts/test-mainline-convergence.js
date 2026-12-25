@@ -459,6 +459,10 @@ test('native Inox test additions require the same positive experimental qualific
  const a={...m,scripts:{...m.scripts,'test:native-malloc-boundary':'node scripts/test-native-malloc-boundary.js','test:native-arena-checks':'node scripts/test-native-arena-checks.js'}};
  const check=x=>eligible(JSON.stringify(m),JSON.stringify(x));
  assert.equal(check(a),true);
+ const logical={...a,scripts:{...a.scripts,'test:prolog':'node scripts/test-inox-prolog.js','test:free-symbol':'node scripts/test-free-symbol.js'}};
+ assert.equal(check(logical),true);
+ assert.equal(check({...logical,scripts:{...logical.scripts,'test:prolog':'node scripts/other.js'}}),false);
+ assert.equal(check({...logical,scripts:{...logical.scripts,'test:other':'node scripts/test-other.js'}}),false);
  assert.equal(check(m),false);
  for(const x of [{...a,dependencies:{fixture:'2'}},{...a,scripts:{...a.scripts,preinstall:'other'}},
   {...a,scripts:{...a.scripts,test:'changed'}},{...a,scripts:{...a.scripts,'test:native-arena-checks':'other'}}])

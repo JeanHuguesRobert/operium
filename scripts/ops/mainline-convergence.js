@@ -277,16 +277,18 @@ export function inoxHistoricalBuildOnlyManifestChange(before,after){
  }catch{return false;}
 }
 // Native qualification commands are not consumed by the experimental JS
-// runtime. Allow only these two exact additions, never changes to existing
+// runtime. Allow only these exact native test additions, never changes to existing
 // scripts, lifecycle hooks, package semantics or the installed lock.
 export function inoxNativeTestAdditionsOnlyManifestChange(before,after){
  try{
   const a=JSON.parse(before),b=JSON.parse(after);
   if(![a,b].every(v=>v&&v.scripts&&typeof v.scripts==='object'&&!Array.isArray(v.scripts)))return false;
   let added=0;
-  for(const name of ['native-malloc-boundary','native-arena-checks']){
+  for(const [name,script] of [['native-malloc-boundary','test-native-malloc-boundary.js'],
+    ['native-arena-checks','test-native-arena-checks.js'],['prolog','test-inox-prolog.js'],
+    ['free-symbol','test-free-symbol.js']]){
    const key='test:'+name;
-   if(!Object.hasOwn(a.scripts,key)&&b.scripts[key]==='node scripts/test-'+name+'.js'){
+   if(!Object.hasOwn(a.scripts,key)&&b.scripts[key]==='node scripts/'+script){
     delete b.scripts[key];added++;
    }
   }
