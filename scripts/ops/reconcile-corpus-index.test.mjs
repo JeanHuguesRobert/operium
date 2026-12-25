@@ -13,14 +13,25 @@ test('receipt proves local revision and reports remote cache drift without claim
 test('existing CLI update followed by independent readback',async()=>{
  const calls=[];const r=await run({...resources,exec:async(cmd,args)=>{
   calls.push(args);
-  return {stdout:JSON.stringify(calls.length===1?update:{...update,built:true})};
+  return {stdout:JSON.stringify(calls.length===1?update:calls.length===2?{...update,built:true}:{ok:true,state:'requested'})};
  }});
- assert.equal(r.detail.state,'local_verified');assert.equal(calls.length,2);
+ assert.equal(r.detail.state,'local_verified');assert.equal(calls.length,3);assert.equal(r.detail.embedding_wake.state,'requested');
  assert.deepEqual(calls[0].slice(-4),['index','update','--reconcile','--json']);
  assert.deepEqual(calls[1].slice(-3),['index','status','--json']);
+ assert.match(calls[2][0],/embedding-wake\.mjs$/);
 });
 test('dirty source and resource deferral never report verified index',async()=>{
  const r=await run({...resources,exec:async()=>({stdout:'{"ok":false,"code":"index_source_deferred","source":{"reason":"documentary_checkout_dirty"}}'})});
  assert.equal(r.detail.state,'deferred');
  assert.equal((await run({...resources,observe:()=>({state:'urgent'}),exec:async()=>{throw Error('must not execute')}})).detail.reason,'resources');
+});
+
+test('signal failure is recorded separately from documentary verification',async()=>{
+ let n=0;
+ const r=await run({...resources,exec:async()=>{
+  if(++n===3)throw Error('path unavailable');
+  return {stdout:JSON.stringify(n===1?update:{...update,built:true})};
+ }});
+ assert.equal(r.ok,true);assert.equal(r.detail.state,'local_verified');
+ assert.deepEqual(r.detail.embedding_wake,{ok:false,state:'deferred'});
 });

@@ -49,7 +49,17 @@ export async function runScheduledHeartbeat({args=[],observe=observeHomeostasis,
   if(updated.ok!==true&&updated.error==='index_source_changed_during_update')return defer('source_changed_during_update');
   if(updated.ok!==true)return {ok:false,error:'document_index_update_failed',detail:{ok:false,code:updated.code||'unknown'}};
   const verified=await cli('status',[],10000);
-  return documentReceipt(updated,verified);
+  const receipt=documentReceipt(updated,verified);
+  if(!receipt.ok)return receipt;
+  // A read-only backlog check and coalesced signal, never an inference or
+  // credential delegation. A failed signal does not undo a verified index.
+  try{
+   const wake=JSON.parse((await exec(process.execPath,[root+'/scripts/lib/corpus-sleep-cycle/embedding-wake.mjs'],
+    {cwd:root,env:env(),timeout:10000,maxBuffer:16384})).stdout);
+   receipt.detail.embedding_wake=wake.ok===true&&['not_enrolled','current','coalesced','requested'].includes(wake.state)
+     ?{ok:true,state:wake.state}:{ok:false,state:'deferred'};
+  }catch{receipt.detail.embedding_wake={ok:false,state:'deferred'};}
+  return receipt;
  }catch(e){return {ok:false,error:'document_index_reconciliation_failed',detail:{ok:false,code:e.code||'worker_error'}}}
 }
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
