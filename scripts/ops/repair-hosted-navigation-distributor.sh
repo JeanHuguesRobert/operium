@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-time owner migration of the enrolled JHN hosted extension distributor.
+# Owner migration of the enrolled JHN hosted extension distributor.
 # Dry-run by default; no browser/profile/endpoint changes by this installer.
 set -Eeuo pipefail
 [[ $(hostname -s) == fracta2 ]]
@@ -9,17 +9,17 @@ timer=navigation-extension-convergence-jhn.timer
 repo=/srv/cogentia/repos/cogentia
 home=/home/hosted-jeanhuguesrobert/src/cogentia
 base=/opt/operium/navigation-extension-updater
-old=$base/eba078590be0f78733152fa15fa5303500a1a0db
-rev=7c296375cb5d681c75b223d0ae1cec8a4dad7439
+old=$base/7c296375cb5d681c75b223d0ae1cec8a4dad7439
+rev=d8c0cdfd9aad5c058d4956eda3f8a4c40a8af8e9
 new=$base/$rev
 file=scripts/ops/install-navigation-extension.mjs
 baseline=0e4e209a78b94d032f55223ebcec7e9dcebbd5fb
-oldhash=5c46388a18f8e8e6143bb03f10c80723cff88ed5a3d397ce58a10b8cae03caa8
-newhash=b53d1de14a1e1fa616957bd951f00697851d93b82242e1f0aebf26616340a8eb
+oldhash=b53d1de14a1e1fa616957bd951f00697851d93b82242e1f0aebf26616340a8eb
+newhash=9399236f158737059aea53f01e2a214b6219cc8ea368e441fe5009b30126d976
 drop=/etc/systemd/system/$unit.d/20-complete-distributor.conf
 fail(){ echo "REFUSED: $*" >&2; exit 2; }
 source_bytes(){ if (( EUID == 0 )); then runuser -u ubuntu -- git -C "$repo" show "$rev:$1"; else git -C "$repo" show "$rev:$1"; fi; }
-expected_drop(){ printf '[Service]\nExecStart=\nExecStart=/usr/bin/node %s/%s %s %s/browser-extension %s\n' "$new" "$file" "$home" "$home" "$baseline"; }
+expected_drop(){ local release=${1:-$new}; printf '[Service]\nExecStart=\nExecStart=/usr/bin/node %s/%s %s %s/browser-extension %s\n' "$release" "$file" "$home" "$home" "$baseline"; }
 [[ $(systemctl show "$unit" -p User --value) == hosted-jeanhuguesrobert ]] || fail user
 [[ $(systemctl show "$unit" -p Group --value) == hosted-jeanhuguesrobert ]] || fail group
 [[ $(systemctl show "$unit" -p NoNewPrivileges --value) == yes ]] || fail hardening
@@ -33,14 +33,14 @@ for p in "$base" "$old" "$old/$file"; do [[ ! -L $p && $(stat -c %u "$p") == 0 ]
 for f in scripts/ops/reconcile-navigation-extension.mjs scripts/lib/navigation-assistant/gateway-session.js scripts/ops/reload-hosted-navigation-extension.js; do
   source_bytes "$f" | cmp - "$old/$f" || fail "dependency drift $f"
 done
-if [[ -e $drop || -L $drop ]]; then [[ ! -L $drop && $(stat -c %u "$drop") == 0 ]] && expected_drop | cmp - "$drop" || fail dropin-conflict; fi
+if [[ -e $drop || -L $drop ]]; then [[ ! -L $drop && $(stat -c %u "$drop") == 0 ]] && { expected_drop "$old" | cmp -s - "$drop" || expected_drop | cmp -s - "$drop"; } || fail dropin-conflict; fi
 if [[ -e $new || -L $new ]]; then
  [[ -d $new && ! -L $new && $(stat -c %u "$new") == 0 ]] || fail release-directory
  [[ $(sha256sum "$new/$file" | cut -d' ' -f1) == "$newhash" ]] || fail release-conflict
  for f in package.json scripts/ops/reconcile-navigation-extension.mjs scripts/lib/navigation-assistant/gateway-session.js scripts/ops/reload-hosted-navigation-extension.js; do cmp "$old/$f" "$new/$f" || fail "release dependency drift $f"; done
 fi
 if [[ ${1:-} != --apply ]]; then
- echo "PLAN: install pinned $rev in $new; retarget only $unit; run under its existing owner; verify complete-package receipt; retain enabled timer and browser session."
+ echo "PLAN: install pinned $rev in $new; retarget only $unit; run under its existing owner; verify complete-package receipt and crash-recoverable lock; retain enabled timer and browser session."
  exit 0
 fi
 (( EUID == 0 )) || fail 'owner root required'
@@ -66,7 +66,10 @@ for ((i=0;i<120;i++)); do
 done
 [[ $state == inactive || $state == failed ]] || fail owner-job-still-active
 install -d -m 0755 "$(dirname "$drop")"
-if [[ ! -e $drop ]]; then
+if ! expected_drop | cmp -s - "$drop"; then
+ # The old timer is stopped and no legacy writer remains active. Leave its
+ # PID sentinel to the new distributor's own prior-boot reconciliation.
+ if [[ -e $drop ]] && ! expected_drop "$old" | cmp -s - "$drop"; then fail concurrent-dropin-change; fi
  tmp=$(mktemp "$(dirname "$drop")/.distributor.XXXXXXXX")
  expected_drop > "$tmp"; chmod 0644 "$tmp"; mv -T -- "$tmp" "$drop"
 fi

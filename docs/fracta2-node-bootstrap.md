@@ -92,6 +92,24 @@ sudo cp templates/hosted-browser/hosted-browser@.service /etc/systemd/system/
 sudo systemctl daemon-reload
 ```
 
+### 4a. Restore the persistent Fracta2 browser resource budget
+
+The 2026-12-24 reboot exposed a missing durable slice policy: all three
+memory limits reverted to infinity, disabling the standing tab-regulation
+job. Restore the previously observed budget, not a new experiment:
+MemoryHigh 8 GiB, MemoryMax 8.5 GiB, MemorySwapMax 1 GiB (see
+[Operium #25, 12 December](https://github.com/JeanHuguesRobert/operium/issues/25#issuecomment-7659001434)).
+Install `templates/hosted-browser/fracta2-memory-budget.conf` under
+`/etc/systemd/system/system-hosted\x2dbrowser.slice.d/50-operium-memory-budget.conf`.
+First observe current memory and swap consumption and reconcile any existing
+configuration; these are Fracta2 values, not universal Fractanet defaults.
+Reload systemd and verify actual cgroup memory.high, memory.max and
+memory.swap.max. If the running slice has not adopted them, apply the same
+values using systemctl set-property --runtime, without restarting browsers.
+The versioned persistent drop-in remains the source of the next boot.
+Run the existing standing regulator and verify its next timer receipt.
+Do not confuse an installed file with a recovered cgroup policy.
+
 ## 5. Instantiate a Personal Hosted Browser
 
 ```bash

@@ -190,3 +190,18 @@ Before normal reboot, capture active services, boot identity and existing failur
 A critical in-place OS upgrade must not proceed on a node whose OCI serial-console connection has never been demonstrated. This is more important than installing additional speculative monitoring agents. For an unbootable disk, Oracle documents stop → detach boot volume → attach as data volume to a compatible helper instance in the same availability domain → repair → detach → reattach → boot. This is a last-resort procedure, not a provisioning rehearsal: https://docs.oracle.com/en-us/iaas/Content/Block/Tasks/recoveringlinuxbootvolume.htm
 
 Oracle Cloud Agent, optional OS Management Hub and third-party management agents require a running OS; none is an independent replacement for a hypervisor-backed console. The objective is a **tested repair capability**, not additional policy layers or agent reputation systems. COP/FractaTrust remain the agent-governance mechanisms.
+
+
+### Boot permanence — evidence from 2026-12-24
+
+The successful kernel reboot also exercised the distinction between durable
+intent, durable work state and ephemeral execution. The hosted-browser
+resource budget disappeared because no persistent slice policy was installed;
+see the Fracta2 bootstrap runbook. The extension distributor was blocked by a
+PID sentinel from the previous boot despite its durable pending-revision
+protocol. Cogentia's Linux distributor now uses a kernel-owned advisory
+lock and preserves the pending revision for forward repair. No second
+scheduler, periodic lock deletion, or forced browser restart is needed.
+See [Operium #90](https://github.com/JeanHuguesRobert/operium/issues/90).
+Acceptance is observed policy after restart, successful recovery of interrupted
+work, and fresh healthy receipts; source publication is not live activation.
