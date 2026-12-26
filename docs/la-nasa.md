@@ -357,3 +357,20 @@ now use the same evaluator. Preconditions run only after successful routing
 and authorization, before sending the selected representation. Existing cache
 policies remain unchanged. The John static fallback includes Allow on 405.
 API mutation handlers and optional Range support are outside this repair.
+
+
+The shared representation helper also supports a single byte range, including
+open-ended and suffix ranges, bounded numeric parsing, 416 with complete length,
+strong ETag If-Range, and priority of 304/412 over ranges. Unknown units,
+malformed or multiple ranges are ignored; HEAD never transfers partial content.
+No claim is made for date-based If-Range strength or multipart support.
+The permanent profile additionally checks resumption, unsatisfiable ranges,
+strong ETag distinction under compression (§8.8.3.3), and single-part 206 wire
+length consistency (§15.3.7.1). On Fracta2 Caddy 2.6.2, dynamic compression
+was observed preserving the uncompressed strong tag and compressing partial
+responses while retaining the original Content-Range. The available Ubuntu
+package is already current on that distribution. Qualification of a supported
+newer Caddy version is a separate FBF deployment item; no unqualified binary
+or edge configuration was installed. Use identity encoding for byte offsets
+until the edge fix is qualified. The helper does not reduce origin-side reads
+or rendering; it reduces transferred bytes.
