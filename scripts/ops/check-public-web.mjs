@@ -2,6 +2,7 @@ import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
+import { qualifyHttpProfile } from './http-semantics-probe.mjs'
 import { probeHttps } from './hosted-browser-functional-probe.js'
 
 const load = async path => JSON.parse(await readFile(path, 'utf8'))
@@ -45,7 +46,7 @@ export async function resolveEndpointContract(url, expected) {
 
 export async function probe(url, expected, fetchImpl = fetch) {
   expected = await resolveEndpointContract(url, expected)
-  const options = { redirect: 'manual', signal: AbortSignal.timeout(expected.timeout_ms ?? 8000) }
+  const options = { headers: {'User-Agent':'Operium-Public-Web/1.0'}, redirect: 'manual', signal: AbortSignal.timeout(expected.timeout_ms ?? 8000) }
   const observed = {}
   try {
     const response = await fetchImpl(url, options)
@@ -194,7 +195,9 @@ async function run(args, { print = true } = {}) {
   }
   const hostedBrowser = checks.some(check => check.url === 'https://browser.fractavolta.com/')
     ? await observeHostedBrowserBackends() : null
-  const report = { observed_at: new Date().toISOString(), checks,
+  const httpTargets=(profile.http_semantics?.targets??[]).filter(url=>!targeted||values.url.includes(url)||values.host.includes(new URL(url).hostname))
+  const http_semantics=await qualifyHttpProfile(httpTargets)
+  const report = { observed_at: new Date().toISOString(), checks, http_semantics,
     ...(hostedBrowser ? {hosted_browser_backends:hostedBrowser} : {}),
     pending: targeted ? {} : pending, pending_observations: pendingObservations,
     retired: targeted ? {} : retired, unclassified, judgment_needed: judgmentNeeded }
@@ -221,7 +224,7 @@ async function run(args, { print = true } = {}) {
   } else if (print) {
     console.log(json)
   }
-  return { report, ok: checks.every(check => check.ok), detail: { checked: checks.length, failed: checks.filter(check => !check.ok).length, ...(hostedBrowser ? {hosted_browser_backends:hostedBrowser.state} : {}) } }
+  return { report, ok: checks.every(check => check.ok), detail: { checked: checks.length, failed: checks.filter(check => !check.ok).length, http_semantics: Object.fromEntries(['pass','gap','fail','inconclusive'].map(state=>[state,http_semantics.targets.filter(x=>x.state===state).length])), ...(hostedBrowser ? {hosted_browser_backends:hostedBrowser.state} : {}) } }
 }
 
 const publicationProfile = '/srv/cogentia/repos/barons-Mariani/scripts/ops/living-book-publication-profiles.json'

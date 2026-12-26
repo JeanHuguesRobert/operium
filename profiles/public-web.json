@@ -1,4 +1,13 @@
 {
+  "http_semantics": {
+    "rfc": 9110,
+    "targets": [
+      "https://capable.acorsica.org/",
+      "https://corpus.fractavolta.com/operium/docs/la-nasa.md",
+      "https://cogentia.fractavolta.com/ops/dashboard",
+      "https://jhn.baronsmariani.org/nasa"
+    ]
+  },
   "surfaces": {
     "nasa-public": {
       "canonical_url": "https://cogentia.fractavolta.com/ops/dashboard",

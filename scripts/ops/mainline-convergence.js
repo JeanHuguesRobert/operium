@@ -638,7 +638,7 @@ async function livingAdapters(target=livingTargets.mcp){
     run(process.execPath,['--test','scripts/test-mainline-convergence.js','scripts/test-convergence-view.js'],{cwd:target.root,timeout:60000});
     run(process.execPath,['scripts/test-ona-status.js'],{cwd:target.root,timeout:60000});
     run(process.execPath,['scripts/test-nasa-portal.js'],{cwd:target.root,timeout:30000});
-    run(process.execPath,['--test','scripts/test-corpus-traffic-view.js','scripts/test-living-book-audience.js'],{cwd:target.root,timeout:30000});
+    run(process.execPath,['--test','scripts/test-corpus-traffic-view.js','scripts/test-living-book-audience.js','scripts/test-http-semantics-probe.js','scripts/test-public-web-contract.js'],{cwd:target.root,timeout:30000});
     run(process.execPath,['--test','scripts/ops/ona-chatgpt-cps-reconcile.test.js',
      'scripts/lib/public-index-cop-resident-reentry.test.mjs'],{cwd:canonicalMcp,timeout:60000});
    }else run(process.execPath,['scripts/ops/check-mcp-release.js'],{cwd:canonicalMcp,timeout:120000});

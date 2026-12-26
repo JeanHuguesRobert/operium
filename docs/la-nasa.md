@@ -318,3 +318,33 @@ not conflicting log directives or duplicate sitemaps. This is a rolling
 retained-log snapshot, not durable lifetime history. Missing and stale data
 remain distinct from zero. No new resident process, no permission change to
 existing services, no expansion of the public operational data perimeter.
+
+
+## HTTP semantics qualification — RFC 9110 (2026-12-26)
+
+The existing daily `health:public-web` job includes a bounded, independently
+reported read-only profile from `profiles/public-web.json:http_semantics`.
+The initial four representative targets are a static Living Book, a Corpus
+article, the public NASA dashboard and the public John SPA entry. Each
+check records its RFC 9110 section, normative level, state and small evidence
+record. No response payload or raw request header is retained. The HTTP
+qualification does not redefine the separate endpoint availability result.
+
+Checks cover GET, HEAD and selected representation metadata (§9.3), validators
+(§8.8), wildcard and entity-tag preconditions (§13.1), date revalidation,
+a small byte range (§14.2, §15.3.7) and OPTIONS / Allow (§9.3.7, §15.5.6).
+`pass`, `fail`, `gap`, `unsupported`, `not_applicable` and `inconclusive` are
+separate states. Optional capabilities are not mandatory failures; a returned
+206 must describe the range and a 405 must include Allow. Validator absence
+is an optimization gap, not itself proof of a protocol violation. HEAD and
+304 body measurement is client-visible, not a wire-level framing audit.
+Only safe requests are issued, with a named synthetic user agent and bounded
+body reads. No mutation methods, authentication probes or full RFC certification.
+
+Native view: `/nasa/public-web`, JSON: `/nasa/public-web.json`, field
+`http_semantics`. Existing on-demand refresh and scheduled publication are
+reused. The initial qualification identified ignored preconditions on the
+custom servers and missing Allow on John's public SPA; these are concrete
+repair targets, not a conclusion about all their endpoints. Range support is
+optional and can be improved independently. Historical audience categories
+on category-only Caddy logs cannot yet separate these synthetic probes.
