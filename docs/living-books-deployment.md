@@ -700,3 +700,36 @@ Working edition n1 (3Code 3P1-PQE-PQ8) is not frozen. The separately
 prepared anniversary package remains in staging until its intended
 2026-12-25 freeze. Recurrent publication owner enrollment is a distinct
 pending act; no new authority inferred from the initial activation.
+
+
+## Shared audience observation (2026-12-26)
+
+The Living Book Factory's optional Audience section reads an independently
+updated JSON projection on the same origin, never an edited immutable release.
+The static book profile is explicitly enrolled using its existing canonical
+publication identity; no separate process or telemetry database is needed.
+
+    python3 -B scripts/ops/enable-living-book-audience.py capable
+    sudo python3 -B scripts/ops/enable-living-book-audience.py capable --apply
+
+The owner-operated migration adds only the shared Caddy snippet, an import in
+the selected existing static HTTPS vhost, an enrollment declaration and a
+category-only log directory. The dedicated log strips headers, addresses, query
+and path text (retaining only `/`, `.html`, `.pdf`, `.epub` or empty); it uses
+10 MiB rotation, three archives, 72h rotated retention. The directory is owned
+by caddy with read access to the existing ONA group ubuntu; the old detailed
+Corpus log remains private and unchanged. The fixed well-known route serves
+only the selected book's aggregated JSON from outside its release tree.
+
+The existing ONA scheduler runs one bounded observer every five minutes for
+all enrolled books; it computes a rolling snapshot of the retained log files,
+up to 30 days, not a durable 30-day history. Counts are successful GET requests
+(including 206 and 304), not unique readers, completed downloads or declared
+transmissions. Observations may include crawlers and synthetic probes. Unknown
+or stale evidence is not a zero. The public report contains only aggregate
+counts, days and the actual observed interval; no raw request records. Future
+long-term history requires durable checkpointed aggregation, not summation of
+successive overlapping snapshots. No new resident process or scheduler.
+
+The first enrolled book is intended to be Capable; actual activation and
+HTTPS verification remain separate from publishing this source profile.
