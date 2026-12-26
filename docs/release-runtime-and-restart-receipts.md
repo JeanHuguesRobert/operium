@@ -377,3 +377,23 @@ normal subsequent collection still requires a new request and a fresh
 acknowledgement. A pending detached name invalidates the completed-scan
 cache, so an interrupted physical destruction is not hidden by a previous
 empty scan. Old brokers continue to use phase-v1 until upgraded.
+
+### Effective startup configuration — 26 December 2026
+
+[Living Code §3.1](https://github.com/JeanHuguesRobert/cogentia/blob/main/research/living_code.md#31-une-source-plusieurs-matérialisations--clarification-du-26-décembre-2026)
+distinguishes source identity from the configuration actually consumed.
+As a first concrete instance, ONA's existing `/health` and `/node/status`
+expose `configuration_at_startup.jobs_enabled`, the parsed boolean used
+by the process to decide whether to start the scheduler. This is not
+proof that every scheduled job is running or healthy. It remains
+separate from the existing job status observations.
+
+The independent canonical ONA convergence worker includes this value in
+its existing receipt, reading it from the consumer's health response
+(after restart for a verified restart). An old or invalid response has
+unknown configuration (null), not an inferred default. No desired
+configuration policy or automatic toggle action is introduced. Only the
+explicitly allowlisted boolean is copied, never the process environment,
+tokens or arbitrary remote properties. No new endpoint, database,
+scheduler, flag service or authority route. Extend existing adapters
+when actual configuration-sensitive convergence requires it.

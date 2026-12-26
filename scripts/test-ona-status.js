@@ -167,10 +167,21 @@ try {
     headers: { Authorization: "Bearer read-test-token" },
   });
   assert.deepEqual(apiHealth.source_at_startup,sourceAtStartup);
+  assert.deepEqual(apiHealth.configuration_at_startup,{jobs_enabled:true});
+  assert.deepEqual(status.configuration_at_startup,{jobs_enabled:true});
+  // A disabled value is evidence too; neither env nor tokens are projected.
+  const disabledConfig=loadOnaConfig({...config.env,ONA_JOBS:"0"});
+  const disabledServer=createOnaHttpServer({config:disabledConfig,db});
+  const disabledPort=await listenEphemeral(disabledServer);
+  const disabledHealth=await fetchJson(`http://127.0.0.1:${disabledPort}/health`);
+  assert.deepEqual(disabledHealth.configuration_at_startup,{jobs_enabled:false});
+  assert.equal(JSON.stringify(disabledHealth).includes("read-test-token"),false);
+
   const apiStatus = await fetchJson(`http://127.0.0.1:${apiPort}/node/status`, {
     headers: { Authorization: "Bearer read-test-token" },
   });
   assert.equal(apiStatus.schema, "operium.node.status.v1");
+  assert.deepEqual(apiStatus.configuration_at_startup,apiHealth.configuration_at_startup);
   assert.equal(apiStatus.node_id, "resource://test-thinkpad");
   assert.ok(Array.isArray(apiStatus.probes.items));
   assert.equal(typeof apiStatus.resources.storage.available, "boolean");

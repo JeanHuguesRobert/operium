@@ -465,6 +465,8 @@ export function reconcileLivingMcp(a,key='mcp',{recoverUnknownStartup=false,requ
  const target=livingTargets[key];if(!target)throw Error('unknown_living_service');
  let local=a.observe(),desired=a.desired(),h=a.health();
  const detail=()=>({runtime_mode:'living_code',desired:desired[target.repo],installed_revision:local[target.repo]?.revision??null,
+   ...(key==='ona'?{configuration_at_startup:target.healthy(h)&&typeof h.configuration_at_startup?.jobs_enabled==='boolean'
+     ?{jobs_enabled:h.configuration_at_startup.jobs_enabled}:null}:{}),
    active:h?.source_at_startup?.[target.repo]?.revision??null,revisions:desired,observed_at:new Date().toISOString()});
  const finish=(state,ok,extra={})=>({...detail(),state,ok,...extra});
  const hBefore=h?.source_at_startup??null;

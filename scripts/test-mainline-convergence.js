@@ -486,3 +486,30 @@ test('single source observation separates publication, installation, startup and
  assert.equal(observe({unit:{...unit,MainPID:'0'}}).state,'observation_failed');
  assert.equal(observe({health:{ok:false}}).ok,false);
 });
+
+test('ONA convergence observes only allowlisted effective startup configuration',()=>{
+ for(const [reported,expected] of [
+  [{jobs_enabled:true,secret:'never copy'},{jobs_enabled:true}],
+  [{jobs_enabled:false},{jobs_enabled:false}],
+  [{jobs_enabled:'false'},null],[undefined,null]
+ ]){
+  const f=livingFixture({already:true}),h=f.adapter.health,inspect=f.adapter.inspect;
+  f.adapter.inspect=()=>({...inspect(),WorkingDirectory:'/srv/cogentia/repos/operium'});
+  f.adapter.health=()=>({ok:true,service:'operium-node-agent',node_id:'resource://fracta2',
+    source_at_startup:h().source_at_startup,configuration_at_startup:reported});
+  const r=reconcileLivingMcp(f.adapter,'ona');
+  assert.equal(r.state,'current');
+  assert.deepEqual(r.configuration_at_startup,expected);
+  assert.deepEqual(f.calls,[]);
+ }
+});
+test('ONA receipt observes configuration after restart, not before',()=>{
+ const f=livingFixture(),h=f.adapter.health,inspect=f.adapter.inspect,restart=f.adapter.restart;
+ let jobs=false;
+ f.adapter.inspect=()=>({...inspect(),WorkingDirectory:'/srv/cogentia/repos/operium'});
+ f.adapter.health=()=>({ok:true,service:'operium-node-agent',node_id:'resource://fracta2',
+   source_at_startup:h().source_at_startup,configuration_at_startup:{jobs_enabled:jobs}});
+ f.adapter.restart=()=>{jobs=true;return restart();};
+ const r=reconcileLivingMcp(f.adapter,'ona');
+ assert.equal(r.state,'verified');assert.deepEqual(r.configuration_at_startup,{jobs_enabled:true});
+});
