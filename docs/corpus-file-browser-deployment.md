@@ -59,6 +59,32 @@ Only after a healthy loopback service, use the existing bounded Cloudflare provi
 
 The edge installer validates the full Caddy configuration, reloads it and tests HTTP redirect; if a newly installed fragment fails validation/reload/redirect it attempts rollback of that fragment only. TLS and ordinary public DNS are separate acceptance checks. Do not edit an unrelated Caddy site or create duplicate ingress. Replay an installer only if needed; a live healthy installation does not require rerunning it.
 
+## Direct mutualized activation (Operium #87, Cogentia #388)
+
+The Principal chose a direct transfer, not parallel activation, on 2026-12-26.
+The current standalone and the embedded MCP host use the same HTTP runtime.
+The one-time migration profile preserves the existing loopback port 8799,
+public HTTPS origin, Caddy route, attestation timer and aggregate file.
+Stop and disable the standalone service before starting the new writer; the
+existing process termination handler flushes counters. No second active writer.
+
+From the canonical Operium checkout, qualify the current Cogentia main using
+its existing MCP release preflight, then run:
+
+    bash scripts/ops/activate-embedded-corpus.sh
+    sudo bash scripts/ops/activate-embedded-corpus.sh --apply
+
+The apply step requires the existing owner's authorized systemd configuration
+and stop/restart authority. It installs only the Corpus MCP drop-in, transfers
+port ownership and verifies both loopback health endpoints, new MCP PID,
+startup source and public HTTPS health. Failure remains observable for forward
+repair; do not blindly repeat the cutover. No automatic parallel fallback.
+After verification, subsequent code updates use the existing MCP convergence
+route, not this migration script. Verify anonymous HTTP contract and counter
+continuity before declaring completion. The standalone unit file is retained
+as inactive historical configuration until its references are reconciled.
+The first migration is not observed simply by publishing this profile.
+
 ## Routine update and verification
 
 Before updating, inspect scoped worktree changes and verify the intended published source revision. Do not replace unrelated WIP. Ordinary document/ref changes are visible dynamically; code changes require an authorized service restart:
