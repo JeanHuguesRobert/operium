@@ -20,6 +20,12 @@ caddy adapt --config "$src" --adapter caddyfile >/dev/null
 echo 'PLAN: corpus.fractavolta.com HTTP redirect and HTTPS -> 127.0.0.1:8799'
 if (( ! apply )); then echo 'DRY-RUN: nothing changed'; exit 0; fi
 (( EUID == 0 )) || { echo 'BLOCKED: --apply requires owner-authorized root operation' >&2; exit 2; }
+# Caddy 2.6.2 creates the log file with mode 0644. The parent is the
+# protection boundary, including first installation and rotated archives.
+logdir=/var/log/caddy/corpus-private
+[[ ! -L "$logdir" ]]
+if [[ -e "$logdir" ]]; then [[ $(stat -c '%a:%U:%G' "$logdir") == 700:caddy:caddy ]]; fi
+install -d -m 0700 -o caddy -g caddy "$logdir"
 created=0
 if [[ ! -e "$dest" ]]; then install -m 0644 "$src" "$dest"; created=1; fi
 rollback() {

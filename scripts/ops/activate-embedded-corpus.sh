@@ -17,7 +17,9 @@ as_owner git -C "$app" merge-base --is-ancestor 39a25cf76834ec35d20698605eec16bd
 [[ $(systemctl show mcp-cogentia.service -p WorkingDirectory --value) == "$app" ]]
 [[ $(systemctl show mcp-cogentia.service -p User --value) == ubuntu ]]
 [[ ! -e /etc/cogentia/corpus-file-browser.env ]] || { echo 'BLOCKED: reconcile custom Corpus configuration'; exit 2; }
-cmp -s /etc/caddy/fracta2-edge-https/corpus.caddy "$root/operium/templates/fracta2-public-edge/corpus.caddy"
+if ! cmp -s /etc/caddy/fracta2-edge-https/corpus.caddy "$root/operium/templates/fracta2-public-edge/corpus.caddy"; then
+ [[ $(sha256sum /etc/caddy/fracta2-edge-https/corpus.caddy | cut -d' ' -f1) == 2863191c1fc769656f338ccc4477a9e5c5202ac3998fe26eac2a94d7912a9329 ]]
+fi
 [[ ! -e "$dest" ]] || cmp -s "$src" "$dest"
 systemctl is-active --quiet corpus-public-origins-refresh.timer
 as_owner /usr/local/bin/node --input-type=module -e 'import {readFileSync} from "node:fs"; const a=JSON.parse(readFileSync("/var/lib/cogentia/state/public-corpus/origins.json"));if(a.schema!=="cogentia.public-origins/v1"||!(Date.now()-Date.parse(a.verified_at)>=0&&Date.now()-Date.parse(a.verified_at)<86400000))process.exit(1)'
