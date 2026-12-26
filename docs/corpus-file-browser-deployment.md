@@ -98,6 +98,30 @@ Before updating, inspect scoped worktree changes and verify the intended publish
 
 Test HTTPS from an independent ordinary client using normal DNS, not only local curl or a forced IP. Check TLS hostname, HTTP redirect, HTML/Markdown/JSON parity, exact RAW SHA-256 against the admitted Git blob, private/unregistered paths returning generic 404, and public search. Use a labelled synthetic user agent (Corpus-RealityTest-Bot) where appropriate. The [functional contract](https://github.com/JeanHuguesRobert/cogentia/blob/main/docs/corpus-portal.md#http-contract) is the authoritative acceptance matrix. Public repository count can evolve; avoid treating twenty as a permanent requirement.
 
+## Short-retention edge access log (#391)
+
+The existing Caddy vhost uses the reusable `public_access_log` snippet to
+record timestamp, HTTP method, host, path (without query), status, duration
+and bytes. Request/response headers, client IP and port, TLS details and user
+identity are removed from this access log. The path is not a trusted document
+identifier: it can include an arbitrary requested path. Do not expose individual
+edge records through NASA or a public route. The separate Corpus aggregate
+counts only actually admitted document identifiers and keeps its existing
+crawler/referral categories; these observations are complementary.
+
+Caddy 2.6.2 creates the log file with mode 0644 even when `mode 0600` is supplied;
+the directory is therefore owned by caddy with mode 0700. Rotation is configured
+at 10 MiB, at most three rotated files and 72h for rotated files (not a strict
+age limit on the active file). The edge log begins only after activation.
+
+    bash scripts/ops/enable-corpus-access-log.sh
+    sudo bash scripts/ops/enable-corpus-access-log.sh --apply
+
+The owner-authorized apply changes only the known Corpus edge fragment,
+validates/reloads the existing Caddy service and verifies a filtered live record.
+Other publications can reuse the same snippet after explicit enrollment; no
+site-wide logging change or new daemon is part of this migration.
+
 ## Observation and monitoring
 
 The existing [public-web profile](../profiles/public-web.json) describes expected public endpoints. Test the source profile without replacing the full persisted scheduled report:
