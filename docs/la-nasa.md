@@ -109,6 +109,19 @@ the HTTP listener, producing a spurious failed health check after a normal
 restart. The bootstrap now starts listening before its first self-probe.
 A healthy HTTP listener is not a substitute for the rest of the health matrix.
 
+## Corpus traffic projection — 2026-12-26
+
+The existing ONA read perimeter serves `/nasa/traffic` (HTML, no JS required)
+and `/nasa/traffic.json` (bounded structured report, no-store). A Fracta2
+observer reads the canonical Corpus discovery aggregate with Cogentia's
+strict reader, not a second telemetry store. Other nodes identify the source
+node and link to it; they do not invent local counts. The projection preserves
+UTC day gaps, source freshness and claimed crawler labels, and shows bounded
+per-document aggregates only when evidence exists. No raw access log is
+served by this route. The JSON contract is reusable by authenticated JHN,
+operator consoles, and other authorized projections without a new collector.
+Publication of the source does not establish that the running ONA has loaded it.
+
 ## Canonical expansion
 
 In the FractaNet / Operium vocabulary, **NASA** is the deliberate backronym:
