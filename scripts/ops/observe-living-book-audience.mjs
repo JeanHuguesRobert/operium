@@ -1,4 +1,4 @@
-// One bounded, read-only log reduction for all enrolled books. Public JSON
+// One bounded, read-only log reduction for all enrolled public surfaces. Public JSON
 // snapshots are separate from immutable releases; no raw request is projected.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,9 +11,11 @@ const MAX=48*1024*1024;
 const idPattern=/^[a-z0-9][a-z0-9-]{0,80}$/;
 const hostPattern=/^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}$/;
 const counts=()=>({pages:0,pdf:0,epub:0});
-function validate(profile){
- if(!profile||profile.schema!=='living-book.audience-enrollment/v1'||!idPattern.test(profile.book_id||'')||!hostPattern.test(profile.canonical_host||''))throw Error('invalid_audience_enrollment');
- return profile;
+export function validateAudienceEnrollment(profile){
+ if(!profile||!hostPattern.test(profile.canonical_host||''))throw Error('invalid_audience_enrollment');
+ if(profile.schema==='living-book.audience-enrollment/v1'&&idPattern.test(profile.book_id||''))return {...profile,id:profile.book_id,canonical_url:'https://'+profile.canonical_host+'/',kind:'book'};
+ if(profile.schema==='public-surface.audience-enrollment/v1'&&idPattern.test(profile.surface_id||'')&&/^\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/.test(profile.canonical_path||''))return {...profile,id:profile.surface_id,canonical_url:'https://'+profile.canonical_host+profile.canonical_path,kind:'surface'};
+ throw Error('invalid_audience_enrollment');
 }
 function files(dir){
  return fs.readdirSync(dir).filter(n=>/^access(?:-[A-Za-z0-9_.-]+)?\.jsonl(?:\.gz)?$/.test(n)).sort().map(name=>{
@@ -31,7 +33,7 @@ function readSnapshot(dir,f,limit){
  }finally{fs.closeSync(fd);}
 }
 export function observeBook(profile,dir,{now=Date.now(),maxBytes=MAX}={}){
- const p=validate(profile),total=counts(),days=new Map();let first=Infinity,last=-Infinity,partial=false,remaining=maxBytes;
+ const p=validateAudienceEnrollment(profile),total=counts(),days=new Map();let first=Infinity,last=-Infinity,partial=false,remaining=maxBytes;
  const list=files(dir);if(list.length>4)throw Error('log_file_bound_exceeded');
  const ids=new Set();
  for(const f of list){
@@ -45,7 +47,7 @@ export function observeBook(profile,dir,{now=Date.now(),maxBytes=MAX}={}){
    if(!line)continue;
    let r;try{if(line.length>16384)throw Error();r=JSON.parse(line);}catch{partial=true;continue;}
    const q=r.request,t=Number(r.ts)*1000;
-   if(!q||q.host!==p.canonical_host||!Number.isFinite(t)||t>now||t<0||!['','.html','.pdf','.epub','/'].includes(q.uri)||typeof q.method!=='string'||!Number.isInteger(r.status)||r.status<100||r.status>599){partial=true;continue;}
+   if(!q||q.host!==p.canonical_host||!Number.isFinite(t)||t>now||t<0||!(p.kind==='surface'?['.html']:['','.html','.pdf','.epub','/']).includes(q.uri)||typeof q.method!=='string'||!Number.isInteger(r.status)||r.status<100||r.status>599){partial=true;continue;}
    // Bound this snapshot to the last 30 days of retained evidence.
    if(t<now-30*86400000)continue;
    first=Math.min(first,t);last=Math.max(last,t);
@@ -56,7 +58,7 @@ export function observeBook(profile,dir,{now=Date.now(),maxBytes=MAX}={}){
  }
  const after=files(dir);const identity=rows=>JSON.stringify(rows.map(({name,dev,ino})=>({name,dev,ino})));
  if(identity(after)!==identity(list))throw Error('log_rotated');
- const base={schema:'living-book.audience/v1',book_id:p.book_id,canonical_url:'https://'+p.canonical_host+'/',generated_at:new Date(now).toISOString(),source_window:'retained_edge_logs',history_durable:false};
+ const base={...(p.kind==='book'?{schema:'living-book.audience/v1',book_id:p.id}:{schema:'public-surface.audience/v1',surface_id:p.id}),canonical_url:p.canonical_url,generated_at:new Date(now).toISOString(),source_window:'retained_edge_logs',history_durable:false};
  if(!Number.isFinite(first))return {...base,state:'unavailable',observed_from:null,observed_until:null,counts:null,days:[]};
  return {...base,state:partial?'partial':'observed',observed_from:new Date(first).toISOString(),observed_until:new Date(last).toISOString(),counts:total,days:[...days].sort((a,b)=>a[0].localeCompare(b[0])).map(([date,c])=>({date,...c}))};
 }
@@ -71,8 +73,8 @@ export async function runScheduledHeartbeat({configDir=configRoot,logsDir=logsRo
  if(entries.length>64)return {ok:false,error:'audience_enrollment_bound_exceeded'};
  const books=[];
  for(const name of entries){try{
-  const p=validate(JSON.parse(fs.readFileSync(path.join(configDir,name),'utf8')));if(name!==p.book_id+'.json')throw Error('enrollment_identity_mismatch');
-  const report=observeBook(p,path.join(logsDir,p.book_id));publish(stateDir,p.book_id,report);books.push({book_id:p.book_id,state:report.state,counts:report.counts,observed_until:report.observed_until});
+  const p=validateAudienceEnrollment(JSON.parse(fs.readFileSync(path.join(configDir,name),'utf8')));if(name!==p.id+'.json')throw Error('enrollment_identity_mismatch');
+  const report=observeBook(p,path.join(logsDir,p.id));publish(stateDir,p.id,report);books.push({...(p.kind==='book'?{book_id:p.id}:{surface_id:p.id}),state:report.state,counts:report.counts,observed_until:report.observed_until});
  }catch{books.push({book_id:name.slice(0,-5),state:'unavailable'});}}
  return {ok:books.every(x=>x.state!=='unavailable'),detail:{state:books.length?'observed':'not_enrolled',books}};
 }

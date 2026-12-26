@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Owner-operated enrollment of one existing static Living Book vhost.
+"""Owner-operated enrollment of a declared public surface or static Living Book.
 No new site, service, authority, or modification of an immutable release.
 """
 import argparse
@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+from urllib.parse import urlsplit
 
 ROOT=Path('/srv/cogentia/repos/operium')
 PROFILES=ROOT.parent/'barons-Mariani/scripts/ops/living-book-publication-profiles.json'
@@ -48,12 +49,28 @@ def plan(book,profiles=PROFILES,edge=EDGE):
     new=s.replace(opening,opening+'\n'+line,1).encode()
     return host,target,old,new
 
-def qualify_imports(source,target,new,edge=EDGE,main=Path('/etc/caddy/Caddyfile')):
+def plan_surface(id,profile,edge=EDGE):
+    if not SLUG.fullmatch(id) or profile.get('audience')!='exact-page':raise ValueError('invalid_surface')
+    url=urlsplit(profile['canonical_url']);host=url.hostname;route=url.path
+    if url.scheme!='https' or not HOST.fullmatch(host or '') or url.netloc!=host or url.query or url.fragment or not re.fullmatch(r'/[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*',route):raise ValueError('invalid_surface_url')
+    fragment=profile['edge_fragment'];vhost=profile['vhost']
+    if not re.fullmatch(r'[a-z0-9-]+\.caddy',fragment) or not re.fullmatch(r'https://[a-z0-9.-]+(?:, https://[a-z0-9.-]+)*',vhost) or 'https://'+host not in vhost.split(', '):raise ValueError('invalid_surface_vhost')
+    target=edge/fragment
+    if target.is_symlink():raise ValueError('unexpected_edge_symlink')
+    old=target.read_bytes();s=old.decode();opening=vhost+' {';line='    import public_surface_audience '+id+' '+host+' '+route
+    if s.count(opening)!=1:raise ValueError('unsupported_existing_vhost')
+    if line in s:return host,route,target,old,old
+    if re.search(r'^\s*(?:log|skip_log|log_skip|import)\b',s,re.M):raise ValueError('existing_audience_or_custom_logging')
+    if re.search(r'^\s*[^#\n]*(?:/robots\.txt|/sitemap\.xml)',s,re.M):raise ValueError('existing_discovery_routes')
+    return host,route,target,old,s.replace(opening,opening+'\n'+line,1).encode()
+
+
+def qualify_imports(source,target,new,edge=EDGE,main=Path('/etc/caddy/Caddyfile'),snippet_name=None):
     with tempfile.TemporaryDirectory(prefix='audience-caddy-') as td:
         staging=Path(td)/'edge';staging.mkdir()
         for p in edge.glob('*.caddy'):
             (staging/p.name).write_bytes(p.read_bytes())
-        (staging/INSTALLED_SNIPPET).write_bytes(source)
+        (staging/(snippet_name or INSTALLED_SNIPPET)).write_bytes(source)
         (staging/target.name).write_bytes(new)
         config=main.read_text()
         old='import '+str(edge)+'/*.caddy'
@@ -64,16 +81,24 @@ def qualify_imports(source,target,new,edge=EDGE,main=Path('/etc/caddy/Caddyfile'
 def main():
     a=argparse.ArgumentParser(description=__doc__);a.add_argument('book');a.add_argument('--apply',action='store_true');args=a.parse_args()
     if os.uname().nodename.split('.')[0]!='fracta2':raise ValueError('wrong_node')
-    host,target,old,new=plan(args.book)
-    source=(ROOT/'templates/fracta2-public-edge'/SNIPPET).read_bytes();shared=EDGE/INSTALLED_SNIPPET
-    record=ENROLL/(args.book+'.json');data=(json.dumps({'schema':'living-book.audience-enrollment/v1','book_id':args.book,'canonical_host':host})+'\n').encode()
+    surfaces=json.loads((ROOT/'profiles/public-web.json').read_text()).get('surfaces',{})
+    if args.book in surfaces:
+        host,route,target,old,new=plan_surface(args.book,surfaces[args.book])
+        snippet='public-surface-audience.caddy';installed='00-public-surface-audience.caddy'
+        enrollment={'schema':'public-surface.audience-enrollment/v1','surface_id':args.book,'canonical_host':host,'canonical_path':route}
+    else:
+        host,target,old,new=plan(args.book)
+        snippet=SNIPPET;installed=INSTALLED_SNIPPET
+        enrollment={'schema':'living-book.audience-enrollment/v1','book_id':args.book,'canonical_host':host}
+    source=(ROOT/'templates/fracta2-public-edge'/snippet).read_bytes();shared=EDGE/installed
+    record=ENROLL/(args.book+'.json');data=(json.dumps(enrollment)+'\n').encode()
     if any(p.is_symlink() for p in (shared,record,ENROLL,LOGS,LOGS/args.book)):raise ValueError('unexpected_enrollment_symlink')
     if shared.exists() and shared.read_bytes()!=source:raise ValueError('shared_profile_differs')
     if record.exists() and record.read_bytes()!=data:raise ValueError('enrollment_differs')
     print('PLAN:',host,'category-only log and exact JSON route; existing reader preserved',flush=True)
     # Exercise the actual wildcard import order, not a concatenated snippet.
     # Use copies of the live fragments; no privileged or live writes here.
-    qualify_imports(source,target,new)
+    qualify_imports(source,target,new,snippet_name=installed)
     if not args.apply:print('DRY-RUN: nothing changed');return
     if os.geteuid()!=0:raise ValueError('owner_sudo_required')
     run('install','-d','-m','0755','-o','root','-g','root',str(ENROLL),str(LOGS))
@@ -90,6 +115,6 @@ def main():
         run('systemctl','reload','caddy')
         raise
     if not record.exists():atomic(record,data)
-    print('PASS: Living Book edge enrollment active; ONA publishes observation independently')
+    print('PASS: public audience enrollment active; ONA publishes observation independently')
 
 if __name__=='__main__':main()

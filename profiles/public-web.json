@@ -1,4 +1,15 @@
 {
+  "surfaces": {
+    "nasa-public": {
+      "canonical_url": "https://cogentia.fractavolta.com/ops/dashboard",
+      "title": "La NASA — Observatoire public de FractaNet",
+      "description": "Présentation et observations publiques de la santé de FractaNet, de Cogentia et des agents. Lecture seule.",
+      "target_audience": "Tout public intéressé par FractaNet et les systèmes multi-agents",
+      "edge_fragment": "cogentia.caddy",
+      "vhost": "https://cogentia.fractavolta.com, https://cop.fractavolta.com",
+      "audience": "exact-page"
+    }
+  },
   "published_books": [
     "1755",
     "rise-and-fall",
@@ -17,6 +28,10 @@
     "2038"
   ],
   "endpoints": {
+    "https://cogentia.fractavolta.com/ops/dashboard": {
+      "status": 200,
+      "contains": "La NASA — Observatoire public de FractaNet"
+    },
     "https://acorsica.org/": {
       "status": 200
     },

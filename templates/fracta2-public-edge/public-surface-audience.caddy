@@ -1,0 +1,62 @@
+# Mixed-host profile: observe only successful/failed GETs to the declared page.
+# Other requests (including API polling, private routes and alias hosts) skip logging.
+(public_surface_audience) {
+	@outside_surface not {
+		host {args.1}
+		path {args.2}
+		method GET
+	}
+	skip_log @outside_surface
+	log {
+		output file /var/log/caddy/living-book-audience/{args.0}/access.jsonl {
+			roll_size 10MiB
+			roll_keep 3
+			roll_keep_for 72h
+		}
+		format filter {
+			wrap json
+			fields {
+				request>remote_ip delete
+				request>remote_port delete
+				request>client_ip delete
+				request>headers delete
+				request>tls delete
+				request>uri replace .html
+				resp_headers delete
+				user_id delete
+				err_trace delete
+				error delete
+			}
+		}
+	}
+	@surface_audience_json {
+		host {args.1}
+		path {args.2}/audience.json
+	}
+	handle @surface_audience_json {
+		root * /var/lib/cogentia/state/living-book-audience
+		rewrite * /{args.0}.json
+		header Cache-Control no-store
+		header X-Robots-Tag noindex
+		file_server
+	}
+	@surface_robots {
+		host {args.1}
+		path /robots.txt
+	}
+	handle @surface_robots {
+		header Content-Type "text/plain; charset=utf-8"
+		respond "User-agent: *
+Allow: /
+Sitemap: https://{args.1}/sitemap.xml
+" 200
+	}
+	@surface_sitemap {
+		host {args.1}
+		path /sitemap.xml
+	}
+	handle @surface_sitemap {
+		header Content-Type "application/xml; charset=utf-8"
+		respond `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://{args.1}{args.2}</loc></url></urlset>` 200
+	}
+}

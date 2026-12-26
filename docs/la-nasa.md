@@ -285,3 +285,36 @@ An owner-local nonblocking flock collision is a deferred observation
 Protected broker ambiguity and other errors are still failures. Collection
 completion and application convergence remain independent. No new scheduler,
 authority or maintenance database.
+
+
+## Public-surface audience (2026-12-26)
+
+The Principal requested a generic public-surface contract, including La Nasa
+observing its own audience. `profiles/public-web.json` declares the first
+non-book surface `nasa-public`, with its existing canonical dashboard URL,
+editorial title, description, intended readership and exact-page enrollment.
+Living Books retain their existing canonical identity and compatible v1
+reports; the same ONA job and storage read both contracts. The new
+`public-surface.audience/v1` report is bound to the exact canonical page.
+Caddy 2.6.2 `skip_log` excludes all other paths, aliases and methods; the
+allowed request is reduced to a category marker, not a path or identifier.
+Automatic `/ops/status` refreshes, JSON report reads and authenticated John
+requests do not count as visits to the public dashboard. No private routes
+are enrolled or added to the sitemap. The public page links to this document,
+its own aggregate and the existing authenticated cockpit; the documentation
+links back to [the public observer](https://cogentia.fractavolta.com/ops/dashboard).
+The native NASA traffic projection federates enrolled books and other public
+surfaces, without adding their independent time windows to Corpus totals.
+
+Owner-operated first enrollment (same existing installer):
+
+    sudo python3 -B /srv/cogentia/repos/operium/scripts/ops/enable-living-book-audience.py nasa-public --apply
+
+The installer resolves the declared profile, qualifies actual wildcard import
+order, then adds a bounded Caddy profile and exact discovery/JSON routes. For
+this first increment one exact-page enrollment per mixed vhost is supported;
+multiple routes on the same host require an explicitly shared host-level map,
+not conflicting log directives or duplicate sitemaps. This is a rolling
+retained-log snapshot, not durable lifetime history. Missing and stale data
+remain distinct from zero. No new resident process, no permission change to
+existing services, no expansion of the public operational data perimeter.
