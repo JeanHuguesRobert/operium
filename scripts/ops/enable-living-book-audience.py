@@ -16,6 +16,8 @@ EDGE=Path('/etc/caddy/fracta2-edge-https')
 ENROLL=Path('/etc/caddy/living-book-audience.d')
 LOGS=Path('/var/log/caddy/living-book-audience')
 SNIPPET='living-book-audience.caddy'
+# Caddy expands snippets in lexical glob order, not after parsing all files.
+INSTALLED_SNIPPET='00-living-book-audience.caddy'
 SLUG=re.compile(r'[a-z0-9][a-z0-9-]{0,80}')
 HOST=re.compile(r'[a-z0-9][a-z0-9.-]*\.[a-z]{2,}')
 
@@ -46,19 +48,32 @@ def plan(book,profiles=PROFILES,edge=EDGE):
     new=s.replace(opening,opening+'\n'+line,1).encode()
     return host,target,old,new
 
+def qualify_imports(source,target,new,edge=EDGE,main=Path('/etc/caddy/Caddyfile')):
+    with tempfile.TemporaryDirectory(prefix='audience-caddy-') as td:
+        staging=Path(td)/'edge';staging.mkdir()
+        for p in edge.glob('*.caddy'):
+            (staging/p.name).write_bytes(p.read_bytes())
+        (staging/INSTALLED_SNIPPET).write_bytes(source)
+        (staging/target.name).write_bytes(new)
+        config=main.read_text()
+        old='import '+str(edge)+'/*.caddy'
+        if config.count(old)!=1:raise ValueError('unexpected_edge_import')
+        local=Path(td)/'Caddyfile';local.write_text(config.replace(old,'import '+str(staging)+'/*.caddy',1))
+        run('caddy','adapt','--config',str(local),'--adapter','caddyfile',quiet=True)
+
 def main():
     a=argparse.ArgumentParser(description=__doc__);a.add_argument('book');a.add_argument('--apply',action='store_true');args=a.parse_args()
     if os.uname().nodename.split('.')[0]!='fracta2':raise ValueError('wrong_node')
     host,target,old,new=plan(args.book)
-    source=(ROOT/'templates/fracta2-public-edge'/SNIPPET).read_bytes();shared=EDGE/SNIPPET
+    source=(ROOT/'templates/fracta2-public-edge'/SNIPPET).read_bytes();shared=EDGE/INSTALLED_SNIPPET
     record=ENROLL/(args.book+'.json');data=(json.dumps({'schema':'living-book.audience-enrollment/v1','book_id':args.book,'canonical_host':host})+'\n').encode()
     if any(p.is_symlink() for p in (shared,record,ENROLL,LOGS,LOGS/args.book)):raise ValueError('unexpected_enrollment_symlink')
     if shared.exists() and shared.read_bytes()!=source:raise ValueError('shared_profile_differs')
     if record.exists() and record.read_bytes()!=data:raise ValueError('enrollment_differs')
     print('PLAN:',host,'category-only log and exact JSON route; existing reader preserved',flush=True)
-    # Full syntax qualification against a standalone copy, no live changes.
-    with tempfile.NamedTemporaryFile() as f:
-        f.write(source+b'\n'+new);f.flush();run('caddy','adapt','--config',f.name,'--adapter','caddyfile',quiet=True)
+    # Exercise the actual wildcard import order, not a concatenated snippet.
+    # Use copies of the live fragments; no privileged or live writes here.
+    qualify_imports(source,target,new)
     if not args.apply:print('DRY-RUN: nothing changed');return
     if os.geteuid()!=0:raise ValueError('owner_sudo_required')
     run('install','-d','-m','0755','-o','root','-g','root',str(ENROLL),str(LOGS))
