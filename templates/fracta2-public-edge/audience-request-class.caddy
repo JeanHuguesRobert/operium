@@ -1,0 +1,15 @@
+# Fixed category values only. Keep precedence aligned with the Corpus observer.
+# User-Agent is a claim, not verified identity or evidence of a human visitor.
+(audience_request_class) {
+	map {http.request.header.User-Agent} {audience_agent} {
+		~(?i)(corpus-realitytest-bot|corpus-discovery-test|operium-public-web) synthetic_probe
+		~(?i)oai-searchbot claimed_oai_searchbot
+		~(?i)chatgpt-user claimed_chatgpt_user
+		~(?i)gptbot claimed_gptbot
+		~(?i)googlebot claimed_googlebot
+		~(?i)bingbot claimed_bingbot
+		~(?i)(bot|crawler|spider) claimed_other_crawler
+		default unclassified
+	}
+	log_append audience_agent {audience_agent}
+}

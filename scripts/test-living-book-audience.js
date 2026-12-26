@@ -27,3 +27,11 @@ test('one observer and NASA federation accept book and exact-page contracts with
  fs.unlinkSync(path.join(stateDir,'nasa-public.json'));const partial=readPublicSurfaceAudience({hostname:'fracta2',configDir,stateDir});assert.equal(partial.state,'partial');assert.equal(partial.items[1].counts,null);
  assert.equal(readPublicSurfaceAudience({hostname:'other',configDir,stateDir}).state,'remote_source');
 });
+
+
+test('activities and declared agent categories preserve historical uncertainty and separate probes',t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'audience-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const entry=(method,status,agent,uri='/')=>JSON.stringify({ts:now/1000-1,status,request:{host:p.canonical_host,uri,method},...(agent===undefined?{}:{audience_agent:agent})})+'\n';
+ fs.writeFileSync(path.join(dir,'access.jsonl'),entry('GET',200)+entry('GET',206,'synthetic_probe')+entry('HEAD',200,'synthetic_probe')+entry('GET',304,'claimed_gptbot')+entry('GET',404,'PRIVATE_TEST')+entry('GET',200,'unclassified',''));
+ const r=observeBook(p,dir,{now});assert.equal(r.traffic.requests,5);assert.deepEqual(r.traffic.activities,{get_complete:1,get_partial:1,get_not_modified:1,head:1,other:1});assert.equal(r.traffic.agents.historical_unknown,2);assert.equal(r.traffic.agents.synthetic_probe,2);assert.equal(r.traffic.synthetic_activities.head,1);assert.equal(r.traffic.agents.claimed_gptbot,1);assert.equal(r.counts.pages,3);assert.doesNotMatch(JSON.stringify(r),/PRIVATE_TEST/);
+});

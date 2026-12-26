@@ -19,6 +19,8 @@ LOGS=Path('/var/log/caddy/living-book-audience')
 SNIPPET='living-book-audience.caddy'
 # Caddy expands snippets in lexical glob order, not after parsing all files.
 INSTALLED_SNIPPET='00-living-book-audience.caddy'
+CLASS_NAME='00-00-audience-request-class.caddy'
+CLASS_SOURCE=Path(__file__).resolve().parents[2]/'templates/fracta2-public-edge/audience-request-class.caddy'
 SLUG=re.compile(r'[a-z0-9][a-z0-9-]{0,80}')
 HOST=re.compile(r'[a-z0-9][a-z0-9.-]*\.[a-z]{2,}')
 
@@ -70,6 +72,7 @@ def qualify_imports(source,target,new,edge=EDGE,main=Path('/etc/caddy/Caddyfile'
         staging=Path(td)/'edge';staging.mkdir()
         for p in edge.glob('*.caddy'):
             (staging/p.name).write_bytes(p.read_bytes())
+        (staging/CLASS_NAME).write_bytes(CLASS_SOURCE.read_bytes())
         (staging/(snippet_name or INSTALLED_SNIPPET)).write_bytes(source)
         (staging/target.name).write_bytes(new)
         config=main.read_text()
@@ -93,6 +96,8 @@ def main():
     source=(ROOT/'templates/fracta2-public-edge'/snippet).read_bytes();shared=EDGE/installed
     record=ENROLL/(args.book+'.json');data=(json.dumps(enrollment)+'\n').encode()
     if any(p.is_symlink() for p in (shared,record,ENROLL,LOGS,LOGS/args.book)):raise ValueError('unexpected_enrollment_symlink')
+    common=EDGE/CLASS_NAME;common_data=CLASS_SOURCE.read_bytes()
+    if common.is_symlink() or (common.exists() and common.read_bytes()!=common_data):raise ValueError('common_class_profile_differs')
     if shared.exists() and shared.read_bytes()!=source:raise ValueError('shared_profile_differs')
     if record.exists() and record.read_bytes()!=data:raise ValueError('enrollment_differs')
     print('PLAN:',host,'category-only log and exact JSON route; existing reader preserved',flush=True)
@@ -103,8 +108,9 @@ def main():
     if os.geteuid()!=0:raise ValueError('owner_sudo_required')
     run('install','-d','-m','0755','-o','root','-g','root',str(ENROLL),str(LOGS))
     run('install','-d','-m','2750','-o','caddy','-g','ubuntu',str(LOGS/args.book))
-    old_shared=shared.exists()
+    old_shared=shared.exists();old_common=common.exists()
     try:
+        if not old_common:atomic(common,common_data)
         if not old_shared:atomic(shared,source)
         if old!=new:atomic(target,new)
         run('caddy','validate','--config','/etc/caddy/Caddyfile','--adapter','caddyfile')
@@ -112,6 +118,7 @@ def main():
     except Exception:
         if old!=new:atomic(target,old)
         if not old_shared:shared.unlink(missing_ok=True)
+        if not old_common:common.unlink(missing_ok=True)
         run('systemctl','reload','caddy')
         raise
     if not record.exists():atomic(record,data)

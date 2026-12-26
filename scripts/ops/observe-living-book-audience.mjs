@@ -11,6 +11,24 @@ const MAX=48*1024*1024;
 const idPattern=/^[a-z0-9][a-z0-9-]{0,80}$/;
 const hostPattern=/^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}$/;
 const counts=()=>({pages:0,pdf:0,epub:0});
+export const ACTIVITY_KEYS=['get_complete','get_partial','get_not_modified','head','other'];
+export const AGENT_KEYS=['synthetic_probe','claimed_oai_searchbot','claimed_chatgpt_user','claimed_gptbot','claimed_googlebot','claimed_bingbot','claimed_other_crawler','unclassified','historical_unknown'];
+const zero=keys=>Object.fromEntries(keys.map(k=>[k,0]));
+const traffic=()=>({requests:0,activities:zero(ACTIVITY_KEYS),agents:zero(AGENT_KEYS),synthetic_activities:zero(ACTIVITY_KEYS)});
+export function validateAudienceTraffic(v){
+ if(!v||!Number.isSafeInteger(v.requests)||v.requests<0)return null;
+ const clean=(o,keys)=>o&&keys.every(k=>Number.isSafeInteger(o[k])&&o[k]>=0)?Object.fromEntries(keys.map(k=>[k,o[k]])):null;
+ const a=clean(v.activities,ACTIVITY_KEYS),g=clean(v.agents,AGENT_KEYS),s=clean(v.synthetic_activities,ACTIVITY_KEYS);
+ const sum=o=>Object.values(o).reduce((x,y)=>x+y,0);
+ if(!a||!g||!s||sum(a)!==v.requests||sum(g)!==v.requests||sum(s)!==g.synthetic_probe||ACTIVITY_KEYS.some(k=>s[k]>a[k]))return null;
+ return {requests:v.requests,activities:a,agents:g,synthetic_activities:s};
+}
+function addTraffic(v,q,r){
+ const a=q.method==='HEAD'?'head':q.method!=='GET'?'other':r.status===200?'get_complete':r.status===206?'get_partial':r.status===304?'get_not_modified':'other';
+ const agent=AGENT_KEYS.includes(r.audience_agent)?r.audience_agent:'historical_unknown';
+ v.requests++;v.activities[a]++;v.agents[agent]++;if(agent==='synthetic_probe')v.synthetic_activities[a]++;
+}
+
 export function validateAudienceEnrollment(profile){
  if(!profile||!hostPattern.test(profile.canonical_host||''))throw Error('invalid_audience_enrollment');
  if(profile.schema==='living-book.audience-enrollment/v1'&&idPattern.test(profile.book_id||''))return {...profile,id:profile.book_id,canonical_url:'https://'+profile.canonical_host+'/',kind:'book'};
@@ -33,7 +51,7 @@ function readSnapshot(dir,f,limit){
  }finally{fs.closeSync(fd);}
 }
 export function observeBook(profile,dir,{now=Date.now(),maxBytes=MAX}={}){
- const p=validateAudienceEnrollment(profile),total=counts(),days=new Map();let first=Infinity,last=-Infinity,partial=false,remaining=maxBytes;
+ const p=validateAudienceEnrollment(profile),total=counts(),trafficTotal=traffic(),days=new Map();let first=Infinity,last=-Infinity,partial=false,remaining=maxBytes;
  const list=files(dir);if(list.length>4)throw Error('log_file_bound_exceeded');
  const ids=new Set();
  for(const f of list){
@@ -52,6 +70,7 @@ export function observeBook(profile,dir,{now=Date.now(),maxBytes=MAX}={}){
    if(t<now-30*86400000)continue;
    first=Math.min(first,t);last=Math.max(last,t);
    const k=q.uri==='/'||q.uri==='.html'?'pages':q.uri==='.pdf'?'pdf':q.uri==='.epub'?'epub':null;
+   if(k)addTraffic(trafficTotal,q,r);
    if(q.method!=='GET'||!k||!((r.status>=200&&r.status<300)||r.status===304))continue;
    const date=new Date(t).toISOString().slice(0,10),d=days.get(date)||counts();d[k]++;days.set(date,d);total[k]++;
   }
@@ -59,8 +78,8 @@ export function observeBook(profile,dir,{now=Date.now(),maxBytes=MAX}={}){
  const after=files(dir);const identity=rows=>JSON.stringify(rows.map(({name,dev,ino})=>({name,dev,ino})));
  if(identity(after)!==identity(list))throw Error('log_rotated');
  const base={...(p.kind==='book'?{schema:'living-book.audience/v1',book_id:p.id}:{schema:'public-surface.audience/v1',surface_id:p.id}),canonical_url:p.canonical_url,generated_at:new Date(now).toISOString(),source_window:'retained_edge_logs',history_durable:false};
- if(!Number.isFinite(first))return {...base,state:'unavailable',observed_from:null,observed_until:null,counts:null,days:[]};
- return {...base,state:partial?'partial':'observed',observed_from:new Date(first).toISOString(),observed_until:new Date(last).toISOString(),counts:total,days:[...days].sort((a,b)=>a[0].localeCompare(b[0])).map(([date,c])=>({date,...c}))};
+ if(!Number.isFinite(first))return {...base,state:'unavailable',observed_from:null,observed_until:null,counts:null,traffic:null,days:[]};
+ return {...base,state:partial?'partial':'observed',observed_from:new Date(first).toISOString(),observed_until:new Date(last).toISOString(),counts:total,traffic:trafficTotal,days:[...days].sort((a,b)=>a[0].localeCompare(b[0])).map(([date,c])=>({date,...c}))};
 }
 function publish(dir,id,report){
  fs.mkdirSync(dir,{recursive:true,mode:0o755});const s=fs.lstatSync(dir);

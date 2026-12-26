@@ -454,3 +454,37 @@ UDP socket buffers, public endpoints and audience filters. The candidate
 fixture was removed; production Caddy PID470320 and all live settings remain
 unchanged. This is a reasoned purpose-preserving configuration choice, not a
 blanket preservation of legacy settings or a blanket acceptance of defaults.
+
+
+### Audience classification — first common increment (2026-12-26)
+
+Caddy 2.11.9 provides `map` and `log_append`. The common
+`audience-request-class.caddy` snippet maps User-Agent to fixed labels before
+log persistence. It uses the same declared-agent vocabulary and precedence
+as the Corpus observer (synthetic probe first, named crawler declarations,
+other crawler, unclassified). Raw User-Agent, headers, IP and query remain
+excluded. Labels are claims, not verified agent identity or human attribution.
+The static book logs retain their existing resource scope; the exact public
+page additionally observes HEAD, still excluding polling, private routes,
+other hosts and discovery endpoints. Requires modern Caddy with log_append;
+the legacy 2.6.2 is no longer the active edge version.
+
+The existing five-minute reducer publishes a backwards-compatible optional
+`traffic` object: total document-category requests, disjoint activities
+(`get_complete` for GET 200, `get_partial` for GET 206, `get_not_modified` for
+GET 304, `head` for HEAD of any status, `other` for remaining outcomes),
+declared-agent totals and synthetic activities as a subset. Absent or invalid
+legacy labels become `historical_unknown`, never assumed ordinary traffic.
+The existing pages/PDF/EPUB counts remain unchanged. The native NASA view
+projects only bounded known aggregate fields, and exposes the Corpus methods
+already recorded in its source. These counts measure requests, not unique
+people or reading completion; past skipped HEAD cannot be reconstructed.
+
+Owner migration: `sudo python3 -B scripts/ops/upgrade-audience-classification.py --apply`
+from the canonical Operium checkout (dry-run without --apply). It accepts only
+the exact previously enrolled snippet bytes (or the current version), stages
+all live imports for adaptation, updates only the two shared snippets and
+common classifier, validates and reloads the existing Caddy service. Existing
+logs, enrollment records, sites and access policies remain intact. No new
+process or log store. Referrer classification and durable history are separate
+increments; no inference about human vs autonomous/delegated agent from UA.

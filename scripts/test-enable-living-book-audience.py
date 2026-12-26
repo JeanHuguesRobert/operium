@@ -43,11 +43,11 @@ class ImportOrder(unittest.TestCase):
             with socket.socket() as sock:
                 sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
             source=(ROOT/'templates/fracta2-public-edge/public-surface-audience.caddy').read_text().replace('/var/log/caddy/living-book-audience',str(logs)).replace('/var/lib/cogentia/state/living-book-audience',str(state))
-            cfg=root/'Caddyfile';cfg.write_text('{\n admin off\n auto_https off\n}\n'+source+f'\nhttp://:{port} {{\n bind 127.0.0.1\n import public_surface_audience nasa-public nasa.example /ops/dashboard\n @ops path /ops/dashboard /ops/dashboard/* /ops/status /ops/private\n handle @ops {{\n respond "existing ops" 200\n }}\n handle {{\n respond "existing fallback" 404\n }}\n}}\n')
-            def request(route,host='nasa.example',method='GET'):
+            cfg=root/'Caddyfile';cfg.write_text('{\n admin off\n auto_https off\n}\n'+(ROOT/'templates/fracta2-public-edge/audience-request-class.caddy').read_text()+'\n'+source+f'\nhttp://:{port} {{\n bind 127.0.0.1\n import public_surface_audience nasa-public nasa.example /ops/dashboard\n @ops path /ops/dashboard /ops/dashboard/* /ops/status /ops/private\n handle @ops {{\n respond "existing ops" 200\n }}\n handle {{\n respond "existing fallback" 404\n }}\n}}\n')
+            def request(route,host='nasa.example',method='GET',ua='ordinary'):
                 c=http.client.HTTPConnection('127.0.0.1',port,timeout=2)
                 try:
-                    c.request(method,route,headers={'Host':host,'Authorization':'Bearer PRIVATE_TEST','Cookie':'private=PRIVATE_TEST'})
+                    c.request(method,route,headers={'Host':host,'User-Agent':ua,'Authorization':'Bearer PRIVATE_TEST','Cookie':'private=PRIVATE_TEST'})
                     r=c.getresponse();return r.status,r.read().decode(),dict(r.getheaders())
                 finally:c.close()
             with (root/'server.log').open('wb') as out:
@@ -58,7 +58,7 @@ class ImportOrder(unittest.TestCase):
                             self.assertEqual(request('/robots.txt')[0],200);break
                         except OSError:time.sleep(.1)
                     else:self.fail('fixture did not start')
-                    self.assertEqual(request('/ops/dashboard?secret=PRIVATE_TEST')[:2],(200,'existing ops'))
+                    self.assertEqual(request('/ops/dashboard?secret=PRIVATE_TEST',ua='Operium-Public-Web PRIVATE_TEST')[:2],(200,'existing ops'))
                     for route in ('/ops/status','/ops/private'):self.assertEqual(request(route)[0],200)
                     self.assertEqual(request('/ops/dashboard',host='alias.example')[0],200)
                     self.assertEqual(request('/ops/dashboard',method='HEAD')[0],200)
@@ -69,7 +69,7 @@ class ImportOrder(unittest.TestCase):
                 finally:
                     proc.terminate();proc.wait(timeout=10)
             raw=(logs/'nasa-public/access.jsonl').read_text();rows=[json.loads(line) for line in raw.splitlines()]
-            self.assertEqual(len(rows),1);self.assertEqual(rows[0]['request']['uri'],'.html')
+            self.assertEqual(len(rows),2);self.assertTrue(all(r['request']['uri']=='.html' for r in rows));self.assertEqual({r['request']['method']:r['audience_agent'] for r in rows},{'GET':'synthetic_probe','HEAD':'unclassified'})
             self.assertNotIn('PRIVATE_TEST',raw);self.assertNotIn('headers',rows[0]['request'])
             self.assertNotIn('remote_ip',rows[0]['request']);self.assertNotIn('alias.example',raw)
 

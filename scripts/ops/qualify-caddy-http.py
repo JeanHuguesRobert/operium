@@ -104,7 +104,7 @@ def main():
         (state/'surface.json').write_text('{"fixture":true}');(state/'book.json').write_text('{"fixture":true}')
         def snippet(name):
             return (ROOT/'templates/fracta2-public-edge'/name).read_text().replace('/var/log/caddy/living-book-audience',str(logdir)).replace('/var/lib/cogentia/state/living-book-audience',str(state))
-        cfile=d/'Caddyfile';cfile.write_text(' {\n admin off\n auto_https off\n}\n'+snippet('public-surface-audience.caddy')+'\n'+snippet('living-book-audience.caddy')+f'\nhttp://127.0.0.1:{edge} {{\n bind 127.0.0.1\n encode zstd gzip\n handle /proxy {{\n reverse_proxy 127.0.0.1:{origin}\n }}\n handle {{\n root * {files}\n file_server\n }}\n}}\nhttp://:{surface_port} {{\n bind 127.0.0.1\n import public_surface_audience surface surface.example /ops/dashboard\n handle {{\n respond "fixture"\n }}\n}}\nhttp://:{book_port} {{\n bind 127.0.0.1\n import living_book_audience book\n handle {{\n root * {files}\n file_server\n }}\n}}\n')
+        cfile=d/'Caddyfile';cfile.write_text(' {\n admin off\n auto_https off\n}\n'+snippet('audience-request-class.caddy')+'\n'+snippet('public-surface-audience.caddy')+'\n'+snippet('living-book-audience.caddy')+f'\nhttp://127.0.0.1:{edge} {{\n bind 127.0.0.1\n encode zstd gzip\n handle /proxy {{\n reverse_proxy 127.0.0.1:{origin}\n }}\n handle {{\n root * {files}\n file_server\n }}\n}}\nhttp://:{surface_port} {{\n bind 127.0.0.1\n import public_surface_audience surface surface.example /ops/dashboard\n handle {{\n respond "fixture"\n }}\n}}\nhttp://:{book_port} {{\n bind 127.0.0.1\n import living_book_audience book\n handle {{\n root * {files}\n file_server\n }}\n}}\n')
         out=stack.enter_context((d/'edge.log').open('wb'))
         cp=subprocess.Popen([binary,'run','--config',str(cfile),'--adapter','caddyfile'],env={**os.environ,'XDG_DATA_HOME':str(d/'data'),'XDG_CONFIG_HOME':str(d/'config')},stdout=out,stderr=out);stack.callback(stop,cp)
         wait_for(edge,cp,'/doc.txt')
@@ -123,7 +123,7 @@ def main():
         rows=[json.loads(line) for line in surf.splitlines()];books=[json.loads(line) for line in book.splitlines()]
         allrows=rows+books
         privacy=all(not any(k in r.get('request',{}) for k in ['remote_ip','remote_port','client_ip','headers','tls']) and 'resp_headers' not in r and 'user_id' not in r for r in allrows) and 'PRIVATE_TEST' not in surf+book
-        logging={'surface_scoped':len(rows)==1 and rows[0]['request']['uri']=='.html','book_category_only':len(books)==2 and all(r['request']['uri'] in ('','.html','.pdf','.epub','/') for r in books),'filtered':privacy}
+        logging={'surface_scoped':len(rows)==2 and all(r['request']['uri']=='.html' for r in rows),'book_category_only':len(books)==2 and all(r['request']['uri'] in ('','.html','.pdf','.epub','/') for r in books),'filtered':privacy}
     report={'schema':'operium.caddy-http-qualification/v1','version':version,'live_config_adaptation':config,'fixtures':results,'audience_logging':logging}
     print(json.dumps(report,indent=2))
     return 0 if config['adapted'] and all(logging.values()) and all(x['original_regressions_pass'] for x in results.values()) else 1

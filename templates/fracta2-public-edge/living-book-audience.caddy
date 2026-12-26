@@ -1,7 +1,8 @@
 # Generic static-book observation: category-only URI, never arbitrary paths.
 (living_book_audience) {
+	import audience_request_class
 	log {
-		output file /var/log/caddy/living-book-audience/{args.0}/access.jsonl {
+		output file /var/log/caddy/living-book-audience/{args[0]}/access.jsonl {
 			roll_size 10MiB
 			roll_keep 3
 			roll_keep_for 72h
@@ -24,7 +25,7 @@
 	}
 	handle /.well-known/living-book-audience.json {
 		root * /var/lib/cogentia/state/living-book-audience
-		rewrite * /{args.0}.json
+		rewrite * /{args[0]}.json
 		header Cache-Control no-store
 		file_server
 	}
