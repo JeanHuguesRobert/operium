@@ -374,3 +374,43 @@ newer Caddy version is a separate FBF deployment item; no unqualified binary
 or edge configuration was installed. Use identity encoding for byte offsets
 until the edge fix is qualified. The helper does not reduce origin-side reads
 or rendering; it reduces transferred bytes.
+
+
+### Caddy 2.11.9 candidate qualification (2026-12-26)
+
+Official release: https://github.com/caddyserver/caddy/releases/tag/v2.11.9
+(2026-11-05). Exact ARM64 Debian asset `caddy_2.11.9_linux_arm64.deb`,
+SHA-256 `a226cafaddf2db7f392d232cecccc8b3bfaf8b2919f65d80e5e6aed15a97fe66`
+from release metadata, verified before extraction. `scripts/ops/qualify-caddy-http.py`
+is a read-only candidate comparison against the real Caddyfile and two
+isolated fixtures (native static server and reverse proxy to the canonical
+HTTP representation helper). It also exercises the existing book and
+exact-page audience filters on separate loopback listeners. No fixture
+or candidate is installed; temporary processes and data are removed.
+
+Observed on both fixtures: 2.11.9 fixes the original distinct strong ETag
+and compressed partial-range defects; the 206 body is exactly 2048 identity
+bytes for the requested 2048-byte range, even when gzip is accepted. Identity
+responses now have Vary: Accept-Encoding. The complete production Caddyfile
+adapts (two HTTP servers, four logs), with deprecated `{args.N}` warnings;
+the actual audience log and aggregate routes pass their scoped filter tests.
+This is adaptation and fixture qualification, not a live configuration load.
+
+Remaining upstream behavior: a gzip If-None-Match gets 304 with the identity
+ETag rather than the gzip tag; If-Match with the current gzip tag gets 412;
+If-Match with the identity tag can get a gzip 200. This is inconsistent with
+representation-specific validators (§8.8.3.3, §13.1.1, §15.4.5). The permanent
+observer now checks compressed revalidation and If-Match where distinct tags
+are present. The fixture script exit code indicates the original regression
+and audience/config gates only; the `compressed_preconditions_pass` field
+explicitly retains the residual failure. Candidate upgrade is an incremental
+improvement, not complete protocol conformance.
+
+Package service unit diff: upstream adds ambient `CAP_NET_ADMIN` and removes
+`LimitNPROC=512`. Fracta2's current caddy user already belongs to `www-data`,
+so the upstream postinst group operation adds no membership here. Preserve
+current effective service restrictions if the owner elects to deploy;
+do not accept unrelated privilege expansion as part of this HTTP repair.
+No package installation, service restart, or system configuration change
+was made during qualification. Agent clients can use `Accept-Encoding: identity`
+for byte ranges and strong representation-specific preconditions.

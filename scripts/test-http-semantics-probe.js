@@ -32,3 +32,17 @@ test('profile bound and fixed safe targets',async()=>{await assert.rejects(quali
 
 
 test('range resumption and encoded representation defects are independently observed',async()=>{const good=await qualifyHttp(url,fixture().fn);for(const id of ['range_unsatisfiable','if_range_match','if_range_mismatch','encoded_range'])assert.equal(item(good,id).state,'pass',id);const bad=await qualifyHttp(url,fixture({compressedBroken:true}).fn);assert.equal(item(bad,'encoded_etag').state,'fail');assert.equal(item(bad,'encoded_range').state,'fail');});
+
+
+test('compressed validator must remain coherent on revalidation and If-Match',async()=>{
+ const base=fixture().fn;
+ const fn=async(u,o)=>{
+  if(o.headers['Accept-Encoding']==='gzip'&&!o.headers.Range){
+   if(o.headers['If-None-Match']==='"fixture-gzip"')return new Response(null,{status:304,headers:{...headers}});
+   if(o.headers['If-Match']==='"fixture-gzip"')return new Response(null,{status:412});
+   return new Response('fixture',{status:200,headers:{...headers,etag:'"fixture-gzip"','content-encoding':'gzip'}});
+  }
+  return base(u,o);
+ };
+ const r=await qualifyHttp(url,fn);assert.equal(item(r,'encoded_etag').state,'pass');assert.equal(item(r,'encoded_revalidation').state,'fail');assert.equal(item(r,'encoded_if_match').state,'fail');
+});
