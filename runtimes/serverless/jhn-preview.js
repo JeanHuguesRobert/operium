@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /** Preview JHN SPA and local function manifest, no public listener, no DNS. */
 import {createServer} from 'node:http';
+import {sendReadRepresentation} from '../../../cogentia/scripts/lib/http-representation.mjs';
 import {Readable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
 import {readFile,stat} from 'node:fs/promises';
@@ -17,7 +18,7 @@ export function createJhnPreview({dist=DIST,port=8795,host='127.0.0.1',routes=JH
  if(host!=='127.0.0.1'&&host!=='::1')throw Error('preview_loopback_only');
  const root=resolve(dist);
  const server=createServer(async(req,res)=>{
-  function text(status,message){res.writeHead(status,{'content-type':'text/plain; charset=utf-8','cache-control':'no-store'});res.end(message);}
+  function text(status,message,extra={}){res.writeHead(status,{'content-type':'text/plain; charset=utf-8','cache-control':'no-store',...extra});res.end(message);}
   try{
    const url=new URL(req.url||'/',PUBLIC_ORIGIN),pathname=url.pathname;
    const registered=routes.find(r=>routeMatches(r.path,pathname));
@@ -39,7 +40,7 @@ export function createJhnPreview({dist=DIST,port=8795,host='127.0.0.1',routes=JH
      res.end(JSON.stringify({ok:false,error:'jhn_route_not_migrated'}));return;
    }
    if(BLOCKED_PREFIXES.some(p=>pathname.startsWith(p)))return text(404,'API route not configured');
-   if(!['GET','HEAD'].includes(req.method))return text(405,'Method not allowed');
+   if(!['GET','HEAD'].includes(req.method))return text(405,'Method not allowed',{'Allow':'GET, HEAD'});
    let file=decodeURIComponent(pathname);if(file.includes('\0')||file.includes('\\')||file.split('/').includes('..'))return text(400,'Invalid path');
    const looksLikeAsset=file.startsWith('/assets/')||file.includes('.');
    if(file==='/'||!looksLikeAsset)file='/index.html';
@@ -48,8 +49,7 @@ export function createJhnPreview({dist=DIST,port=8795,host='127.0.0.1',routes=JH
    const st=await stat(target).catch(()=>null);
    if(!st?.isFile())return text(404,'Not found');
    const bytes=await readFile(target);
-   res.writeHead(200,{'content-type':TYPES[extname(file)]||'application/octet-stream','cache-control':file==='/index.html'?'no-store':'public, max-age=300','x-content-type-options':'nosniff'});
-   res.end(req.method==='HEAD'?undefined:bytes);
+   return sendReadRepresentation(req,res,bytes,{'content-type':TYPES[extname(file)]||'application/octet-stream','cache-control':file==='/index.html'?'no-store':'public, max-age=300','x-content-type-options':'nosniff'});
   }catch{if(!res.headersSent)text(502,'Handler failed');else res.end();}
  });
  return {listen:()=>new Promise((ok,fail)=>{server.once('error',fail);server.listen(port,host,()=>ok(server.address()))}),

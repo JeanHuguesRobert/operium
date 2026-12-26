@@ -1,4 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';import os from 'node:os';import path from 'node:path';
 import {createJhnPreview} from './jhn-preview.js';
 import {createLocalConsentProxy} from './consent-local-adapter.js';
 const UUID='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -59,4 +60,14 @@ test('streaming facade forwards SSE chunks without rewriting provider headers',a
   assert.equal(r.status,200);assert.equal(r.headers.get('content-type'),'text/event-stream');
   assert.equal(await r.text(),'data: one\n\ndata: two\n\n');
  }finally{await site.close()}
+});
+
+
+test('static SPA uses common HTTP preconditions after routing and preserves private API outcomes',async t=>{
+ const dist=await fs.mkdtemp(path.join(os.tmpdir(),'jhn-http-'));t.after(()=>fs.rm(dist,{recursive:true,force:true}));await fs.writeFile(path.join(dist,'index.html'),'fixture html');
+ const site=createJhnPreview({dist,port:0,routes:[{path:'/api/protected',invoke:()=>Response.json({error:'unauthorized'},{status:401})}]});const a=await site.listen();t.after(()=>site.close());const base=`http://127.0.0.1:${a.port}`;
+ const r=await fetch(base+'/nasa');assert.equal(r.status,200);const tag=r.headers.get('etag');assert.ok(tag);assert.equal(r.headers.get('cache-control'),'no-store');assert.equal(await r.text(),'fixture html');
+ for(const [method,headers,status] of [['HEAD',{},200],['GET',{'If-None-Match':'*'},304],['GET',{'If-Match':'"wrong"'},412],['GET',{'If-None-Match':'W/'+tag},304],['HEAD',{'If-Match':tag},200]]){const r=await fetch(base+'/nasa',{method,headers});assert.equal(r.status,status);assert.equal(await r.text(),'');}
+ const options=await fetch(base+'/nasa',{method:'OPTIONS'});assert.equal(options.status,405);assert.equal(options.headers.get('allow'),'GET, HEAD');
+ assert.equal((await fetch(base+'/missing.js',{headers:{'If-None-Match':'*'}})).status,404);assert.equal((await fetch(base+'/api/protected',{headers:{'If-None-Match':'*'}})).status,401);
 });

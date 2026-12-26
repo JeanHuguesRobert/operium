@@ -348,3 +348,12 @@ custom servers and missing Allow on John's public SPA; these are concrete
 repair targets, not a conclusion about all their endpoints. Range support is
 optional and can be improved independently. Historical audience categories
 on category-only Caddy logs cannot yet separate these synthetic probes.
+
+
+FBF follow-up: the selected public read representations use the shared
+`cogentia/scripts/lib/http-representation.mjs` helper. The Corpus preserves
+its existing content-derived ETags; NASA/Guide HTML and the John static SPA
+now use the same evaluator. Preconditions run only after successful routing
+and authorization, before sending the selected representation. Existing cache
+policies remain unchanged. The John static fallback includes Allow on 405.
+API mutation handlers and optional Range support are outside this repair.
