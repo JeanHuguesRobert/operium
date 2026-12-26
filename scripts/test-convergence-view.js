@@ -195,3 +195,9 @@ test('Consent has independent convergence evidence within the MCP invocation',as
   assert.equal((await read())['cogentia-jhn-consent'].state,'receipt_missing');
  }finally{db.close();}
 });
+
+
+test('a live divergence requiring restart is projected, not reported as convergence',()=>{
+ const p=projectConvergence({state:'restart_required',ok:false,desired:'a'.repeat(40),installed_revision:'a'.repeat(40),active:'b'.repeat(40),observed_at:new Date(now-3000).toISOString()},{component:'corpus-file-browser',source:'ona-job-journal',now});
+ assert.equal(p.state,'restart_required');assert.equal(p.converged,false);
+});

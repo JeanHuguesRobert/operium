@@ -213,6 +213,31 @@ const livingTargets=Object.freeze({
  consent:{service:'cogentia-jhn-consent.service',repo:'cogentia',root:canonicalMcp,port:8796,healthy:h=>h?.ok===true&&h?.service==='cogentia-jhn-consent'},
  ona:{service:'operium-node-agent.service',repo:'operium',root:path.join(repos,'operium'),port:8794,healthy:h=>h?.ok===true&&h?.service==='operium-node-agent'&&h?.node_id==='resource://fracta2'}
 });
+// Read-only single-repository Living Code observation. Authority and restart
+// dispatch are separate; an unknown startup is never a successful convergence.
+export function singleSourceConvergence({desired,local,unit,health,target,observed_at=new Date().toISOString()}){
+ const observed=health?.source_at_startup?.[target.repo];
+ const active=observed?.branch===target.branch&&sha.test(observed?.revision||'')?observed.revision:null;
+ const installed=sha.test(local?.revision||'')?local.revision:null;
+ const detail={runtime_mode:'living_code',desired:sha.test(desired||'')?desired:null,installed_revision:installed,active,observed_at};
+ const finish=state=>({...detail,state,ok:state==='current'});
+ if(!detail.desired||!installed||local.branch!==target.branch||local.dirty!==false)return finish('source_sync_blocked');
+ if(!livingUnitValid(unit,target)||!target.healthy(health))return finish('observation_failed');
+ if(installed!==desired)return finish('source_advanced');
+ if(!active)return finish('startup_observation_required');
+ return finish(active===desired?'current':'restart_required');
+}
+const corpusTarget=Object.freeze({service:'corpus-file-browser.service',repo:'cogentia',branch:'main',root:canonicalMcp,port:8799,healthy:h=>h?.ok===true&&h?.service==='corpus-file-browser'});
+export function observeCorpusConvergence(){
+ const target=corpusTarget;
+ const git=args=>run('git',['-C',target.root,...args]);
+ const snapshot=()=>({revision:git(['rev-parse','HEAD']),branch:git(['branch','--show-current']),dirty:git(['status','--porcelain=v1','--untracked-files=all'])!==''});
+ const desired=remoteHead(target.repo,target.branch),local=snapshot(),unit=inspectLivingUnit(target),health=livingHealth(target);
+ const after=inspectLivingUnit(target),latest=snapshot();
+ if(unit.MainPID!==after.MainPID||!isDeepStrictEqual(local,latest)||!livingUnitValid(after,target))
+  return {runtime_mode:'living_code',state:'observation_failed',ok:false,observed_at:new Date().toISOString()};
+ return singleSourceConvergence({desired,local,unit,health,target});
+}
 const livingBranches={cogentia:'main',...reposSpec};
 export function livingSourcePlan(local,desired,startup=null){
  const keys=Object.keys(livingBranches);
@@ -808,6 +833,9 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  }else if(args.length===1&&args[0]==='--recover-living-mcp'){
   try{const r=await reconcileMcp({recoverUnknownStartup:true});console.log(JSON.stringify(r));process.exitCode=r.ok?0:1;}
   catch(e){console.error(JSON.stringify({ok:false,error:String(e.message).split('\n')[0]}));process.exitCode=1;}
+ }else if(args.length===1&&args[0]==='--check-corpus'){
+  try{const detail=observeCorpusConvergence();console.log(JSON.stringify({ok:detail.ok,detail}));process.exitCode=detail.ok?0:1;}
+  catch(e){console.error(JSON.stringify({ok:false,error:'corpus_observation_failed'}));process.exitCode=1;}
  }else if(args.length===1&&args[0]==='--check-living-code'){
   try{
    const a=await livingAdapters(),local=a.observe(),desired=a.desired(),unit=a.inspect();

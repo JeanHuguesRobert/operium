@@ -468,3 +468,21 @@ test('native Inox test additions require the same positive experimental qualific
   {...a,scripts:{...a.scripts,test:'changed'}},{...a,scripts:{...a.scripts,'test:native-arena-checks':'other'}}])
   assert.equal(check(x),false);
 });
+
+
+import {singleSourceConvergence} from './ops/mainline-convergence.js';
+test('single source observation separates publication, installation, startup and health without dispatch',()=>{
+ const target={repo:'cogentia',branch:'main',root:'/fixture',healthy:h=>h?.ok===true&&h.service==='fixture'};
+ const unit={WorkingDirectory:'/fixture',ActiveState:'active',MainPID:'123'};
+ const local={revision:a,branch:'main',dirty:false};
+ const health={ok:true,service:'fixture',source_at_startup:{cogentia:{branch:'main',revision:a}}};
+ const input={desired:a,local,unit,health,target};
+ const observe=patch=>singleSourceConvergence({...input,...patch});
+ assert.equal(observe({}).state,'current');assert.equal(observe({}).ok,true);
+ assert.equal(observe({desired:b}).state,'source_advanced');
+ assert.equal(observe({desired:b,local:{...local,revision:b}}).state,'restart_required');
+ assert.equal(observe({health:{ok:true,service:'fixture'}}).state,'startup_observation_required');
+ assert.equal(observe({local:{...local,dirty:true}}).state,'source_sync_blocked');
+ assert.equal(observe({unit:{...unit,MainPID:'0'}}).state,'observation_failed');
+ assert.equal(observe({health:{ok:false}}).ok,false);
+});
