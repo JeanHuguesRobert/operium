@@ -414,3 +414,43 @@ do not accept unrelated privilege expansion as part of this HTTP repair.
 No package installation, service restart, or system configuration change
 was made during qualification. Agent clients can use `Accept-Encoding: identity`
 for byte ranges and strong representation-specific preconditions.
+
+
+### Reassessment of inherited Caddy service settings (2026-12-26)
+
+The Principal explicitly requested that inherited constraints be evaluated
+against their current purpose, not mechanically retained in Super Agile mode.
+This reassessment supersedes the earlier suggestion to preserve both service
+settings unchanged. Neither setting originated in a FractaNet-specific policy.
+
+* `LimitNPROC=512`: upstream removed it on 2024-02-09 in
+  https://github.com/caddyserver/dist/pull/111, following the discussion
+  https://github.com/caddyserver/dist/pull/108#issuecomment-1935300782.
+  systemd recommends per-unit `TasksMax` rather than per-UID RLIMIT_NPROC.
+  Fracta2 Caddy uses 11 tasks and already has effective TasksMax=13008.
+  Do not reintroduce the arbitrary historical 512 or invent another local cap
+  in the absence of a demonstrated need. Observe task use through existing ONA.
+* `CAP_NET_ADMIN`: upstream added it on 2023-05-30 in
+  https://github.com/caddyserver/dist/pull/98 to permit QUIC socket buffer
+  force operations (see https://github.com/caddyserver/dist/issues/97).
+  On Fracta2 both kernel maxima are already 4194304 bytes; unprivileged socket
+  tests requesting 7340032 bytes returned 8388608 in both directions (Linux
+  doubles socket buffer accounting). More importantly, the exact verified
+  2.11.9 binary was run on an isolated loopback TLS listener with internal
+  temporary CA, disabled trust installation, and no effective or ambient
+  capabilities. Its actual UDP listener had rb=8388608 and tb=8388608;
+  it advertised h3 and served HTTPS/2 200 without UDP buffer warnings.
+  No QUIC transfer benchmark was performed (local curl lacks HTTP/3).
+  No broader network-administration capability or host sysctl change is needed
+  for the demonstrated buffer requirement. Retain only the capability needed
+  for low port binding (`CAP_NET_BIND_SERVICE`, host threshold 1024).
+
+Revised owner upgrade: use the already qualified and hash-pinned package,
+with an explicit systemd drop-in containing `[Service]`, an empty
+`AmbientCapabilities=`, and `AmbientCapabilities=CAP_NET_BIND_SERVICE`.
+Do not set LimitNPROC; inherit the new upstream service default and existing
+systemd TasksMax policy. Verify actual post-install capability, tasks quota,
+UDP socket buffers, public endpoints and audience filters. The candidate
+fixture was removed; production Caddy PID470320 and all live settings remain
+unchanged. This is a reasoned purpose-preserving configuration choice, not a
+blanket preservation of legacy settings or a blanket acceptance of defaults.
