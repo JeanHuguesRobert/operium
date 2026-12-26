@@ -397,3 +397,26 @@ explicitly allowlisted boolean is copied, never the process environment,
 tokens or arbitrary remote properties. No new endpoint, database,
 scheduler, flag service or authority route. Extend existing adapters
 when actual configuration-sensitive convergence requires it.
+
+### FBF: independent Inox test entrypoints and Consent — 26 December
+
+The 76a5905b..61bdcee9 Inox manifest delta added three direct test
+entrypoints without changing dependencies or experimental runtime resources.
+A closed list of test names and the omission of Consent from the positive
+resource-qualification adapter caused a false preparation blocker.
+
+Recognize new direct `test:<name>` entries of the form
+`node scripts/test-<name>.js`, rather than maintaining a list of test names.
+All pre-existing manifest entries must remain equal. This is eligibility
+for the existing positive proof, not an unconditional manifest exemption:
+compare committed experimental resource surfaces and the lock, verify
+the actual installed resources and run the fixed experimental runtime tests.
+Apply the same proof to MCP, Consent and ONA. Do not execute the newly
+declared commands as part of this qualification. Other manifest changes,
+changed resource surfaces and unqualified installations remain subject to
+their existing preparation rules.
+
+A deferred parent convergence invocation due to lifecycle contention
+means Consent observation was deferred as well, not that Consent failed
+or a receipt was lost. Project this as `deferred_busy` with convergence
+unknown; do not inherit a previous green observation.

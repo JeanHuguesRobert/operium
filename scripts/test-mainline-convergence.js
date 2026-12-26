@@ -462,7 +462,14 @@ test('native Inox test additions require the same positive experimental qualific
  const logical={...a,scripts:{...a.scripts,'test:prolog':'node scripts/test-inox-prolog.js','test:free-symbol':'node scripts/test-free-symbol.js'}};
  assert.equal(check(logical),true);
  assert.equal(check({...logical,scripts:{...logical.scripts,'test:prolog':'node scripts/other.js'}}),false);
- assert.equal(check({...logical,scripts:{...logical.scripts,'test:other':'node scripts/test-other.js'}}),false);
+ assert.equal(check({...logical,scripts:{...logical.scripts,'test:other':'node scripts/test-other.js'}}),true);
+ const current={...m,scripts:{...m.scripts,'test:fast-mode':'node scripts/test-fast-mode.js',
+   'test:feature-introspection':'node scripts/test-feature-introspection.js',
+   'test:native-experimental-features':'node scripts/test-native-experimental-features.js'}};
+ assert.equal(check(current),true);
+ for(const command of ['npm run build','node scripts/test-other.js && npm install','node scripts/../test-other.js','node scripts/test-other.js --flag'])
+  assert.equal(check({...current,scripts:{...current.scripts,'test:other':command}}),false);
+ assert.equal(eligible(JSON.stringify(current),JSON.stringify({...current,scripts:{...current.scripts,'test:fast-mode':'node scripts/test-replacement.js'}})),false);
  assert.equal(check(m),false);
  for(const x of [{...a,dependencies:{fixture:'2'}},{...a,scripts:{...a.scripts,preinstall:'other'}},
   {...a,scripts:{...a.scripts,test:'changed'}},{...a,scripts:{...a.scripts,'test:native-arena-checks':'other'}}])
@@ -512,4 +519,19 @@ test('ONA receipt observes configuration after restart, not before',()=>{
  f.adapter.restart=()=>{jobs=true;return restart();};
  const r=reconcileLivingMcp(f.adapter,'ona');
  assert.equal(r.state,'verified');assert.deepEqual(r.configuration_at_startup,{jobs_enabled:true});
+});
+
+test('Consent uses the same positive qualification before restarting for an independent Inox test addition',()=>{
+ for(const valid of [false,true]){
+  const f=livingFixture(),observe=f.adapter.observe,h=f.adapter.health,inspect=f.adapter.inspect;
+  f.adapter.observe=()=>({...observe(),Inox:{...observe().Inox,revision:b}});
+  f.adapter.inspect=()=>({...inspect(),WorkingDirectory:'/srv/cogentia/repos/cogentia'});
+  f.adapter.health=()=>({ok:true,service:'cogentia-jhn-consent',source_at_startup:h().source_at_startup});
+  f.adapter.preparationKind=n=>n==='Inox'?'inox_experimental_prepared':'none';
+  f.adapter.prepare=(name,source,kind)=>{assert.equal(name,'Inox');f.calls.push('prepare');return {ok:valid,source,kind};};
+  const r=reconcileLivingMcp(f.adapter,'consent');
+  assert.equal(r.ok,valid);
+  assert.equal(f.calls.includes('restart'),valid);
+  if(valid)assert.ok(f.calls.indexOf('prepare')<f.calls.indexOf('preflight'));
+ }
 });

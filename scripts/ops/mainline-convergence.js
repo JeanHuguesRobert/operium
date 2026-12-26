@@ -301,21 +301,19 @@ export function inoxHistoricalBuildOnlyManifestChange(before,after){
   return isDeepStrictEqual(a,b);
  }catch{return false;}
 }
-// Native qualification commands are not consumed by the experimental JS
-// runtime. Allow only these exact native test additions, never changes to existing
-// scripts, lifecycle hooks, package semantics or the installed lock.
+// A newly declared direct test entrypoint is not a dependency change.
+// This is eligibility for positive resource qualification, not permission
+// to run arbitrary commands or an exemption for all test:* script changes.
 export function inoxNativeTestAdditionsOnlyManifestChange(before,after){
  try{
   const a=JSON.parse(before),b=JSON.parse(after);
   if(![a,b].every(v=>v&&v.scripts&&typeof v.scripts==='object'&&!Array.isArray(v.scripts)))return false;
   let added=0;
-  for(const [name,script] of [['native-malloc-boundary','test-native-malloc-boundary.js'],
-    ['native-arena-checks','test-native-arena-checks.js'],['prolog','test-inox-prolog.js'],
-    ['free-symbol','test-free-symbol.js']]){
-   const key='test:'+name;
-   if(!Object.hasOwn(a.scripts,key)&&b.scripts[key]==='node scripts/'+script){
-    delete b.scripts[key];added++;
-   }
+  for(const [key,command] of Object.entries(b.scripts)){
+   if(Object.hasOwn(a.scripts,key))continue;
+   if(!/^test:[a-z0-9]+(?:-[a-z0-9]+)*$/.test(key)||
+      typeof command!=='string'||!/^node scripts\/test-[a-z0-9]+(?:-[a-z0-9]+)*\.js$/.test(command))return false;
+   delete b.scripts[key];added++;
   }
   return added>0&&isDeepStrictEqual(a,b);
  }catch{return false;}
@@ -556,7 +554,7 @@ export function reconcileLivingMcp(a,key='mcp',{recoverUnknownStartup=false,requ
  const ok=receipt.ok===true&&receipt.new_pid===observed.MainPID&&observed.MainPID!==before.MainPID&&livingUnitValid(observed,target)&&plan.state==='current';
  return finish(ok?'verified':receipt.ok===true?'observation_failed':receipt.state||'observation_failed',ok,{...(recovering?{previous_startup:'unknown',startup_recovery:true}:{}),...(requalified?{baseline_requalified:true,previous_startup:hBefore}:{}),receipt:receipt.request_id??null,error:receipt.error??null,...(prepared.length?{preparation:prepared}:{})});
 }
-function preparationForRevision(name,from,to,consumer){
+export function preparationForRevision(name,from,to,consumer){
  const repo=path.join(repos,name);
  const paths=run('git',['-C',repo,'diff','--name-only','-z','--no-renames',from,to]).split('\0').filter(Boolean);
  const manifest='packages/cop-core/package.json';
@@ -567,7 +565,7 @@ function preparationForRevision(name,from,to,consumer){
    run('git',['-C',repo,'show',from+':package.json']),
    run('git',['-C',repo,'show',to+':package.json']));
  let inoxHistoricalBuildOnly=false;
- if(name==='Inox'&&['mcp','ona'].includes(consumer)&&paths.includes('package.json')&&
+ if(name==='Inox'&&['mcp','consent','ona'].includes(consumer)&&paths.includes('package.json')&&
    (inoxHistoricalBuildOnlyManifestChange(run('git',['-C',repo,'show',from+':package.json']),
      run('git',['-C',repo,'show',to+':package.json']))||
     inoxNativeTestAdditionsOnlyManifestChange(run('git',['-C',repo,'show',from+':package.json']),
@@ -597,7 +595,7 @@ async function livingAdapters(target=livingTargets.mcp){
   prepare:(name,expected,kind)=>{
    if(name==='cogentia'&&kind==='pnpm_prepared')
     return prepareInstalledPnpm(expected,observe,livingDesired);
-   if(name==='Inox'&&kind==='inox_experimental_prepared'&&['mcp','ona'].includes(consumer)){
+   if(name==='Inox'&&kind==='inox_experimental_prepared'&&['mcp','consent','ona'].includes(consumer)){
     const check=()=>{
      const state=observe().Inox;
      if(state?.revision!==expected||state.branch!==livingBranches.Inox||

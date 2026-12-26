@@ -190,6 +190,10 @@ test('Consent has independent convergence evidence within the MCP invocation',as
   assert.equal(projectPeerConvergence({schema:'operium.node.convergence.v1',items:[r['cogentia-jhn-consent']]},now).items[0].converged,true);
   record({...parent,consent:{...parent,observed_at:undefined}});assert.equal((await read())['cogentia-jhn-consent'].state,'receipt_missing');
   record(parent);assert.notEqual((await read())['cogentia-jhn-consent'].converged,true);
+  record({ok:true,state:'deferred_busy',observed_at:at});
+  r=await read();assert.equal(r['cogentia-jhn-consent'].state,'deferred_busy');
+  assert.equal(r['cogentia-jhn-consent'].converged,null);
+
   record({...parent,consent:parent});
   db.prepare('INSERT INTO event_log(kind,detail_json,logged_at,expires_at) VALUES(?,?,?,?)').run('ona.job.started',JSON.stringify({job_id:id}),at,at);
   assert.equal((await read())['cogentia-jhn-consent'].state,'receipt_missing');
