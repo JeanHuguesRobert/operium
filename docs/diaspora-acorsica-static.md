@@ -13,7 +13,7 @@ date: "2026-10-01"
 
 `diaspora.acorsica.org` is a DNS-only Cloudflare CNAME to `fracta.fractavolta.com` (TTL 300, not proxied). Fracta terminates TLS and reverse-proxies to `http://100.84.109.87:80`. Fracta2 serves the files over HTTP from `/srv/www/diaspora/current`.
 
-At the check, `current` pointed at `releases/2026-10-01-6de2f16`. The previous release `releases/2026-10-01-82c261c` was left in place. Source commit: `6de2f1689db351321967fdabc2025adca62a426d` on `JeanHuguesRobert/barons-Mariani`. Receipt: `https://github.com/JeanHuguesRobert/barons-Mariani/issues/96#issuecomment-5921089658`.
+The current verified release (2026-12-27) is `releases/2026-12-27-e357b4c3`, from source commit `e357b4c374b3cdd43ea85469b85a797d5caa52d9` on `JeanHuguesRobert/barons-Mariani`. It serves `diaspora.seed.v0` with 67 entities and the updated 2026-12-27 directory. The previous release `releases/2026-10-01-6de2f16` remains available for rollback. The source-side deployment record is `projects/diaspora/deploy/README.md`.
 
 External HTTPS returned 302 from `/` to `/web/index.html`, 200 for that page, and `diaspora.seed.v0` with 30 entities from `/data/seed.json`. The same check still saw 200 from `suicidecorse.baronsmariani.org` and `riseandfall.baronsmariani.org`.
 
