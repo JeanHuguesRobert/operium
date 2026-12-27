@@ -37,3 +37,35 @@ disables legacy outgoing enrollment, verification and recovery paths, without re
 verified-account login requirements. C2 remains a separate inbound proof and recovery lot.
 This source change does not install an operating system unit, change DNS, create a real
 account, or admit any OAuth client to COP. See the [Cogentia #368 implementation plan](https://github.com/JeanHuguesRobert/cogentia/issues/368#issuecomment-8121024301).
+
+
+## Real PostgreSQL startup qualified — 2026-12-27
+
+The application migrated the pre-provisioned private `identity_auth` schema
+and started/restarted on Fracta2 loopback (port 8769) without SMTP. The initial
+SQLSTATE 42501 was fixed by pinning each authentication session's search path
+to the existing schema, not by granting database CREATE. The registry remains
+unchanged (one identity); 12 auth tables, no users or sessions. The stable
+instance secret now has a classified durable JHN Vault reference
+`identity_instance_secret` (created only if absent, never rotated); its
+public JWKS stayed identical across actual process restarts. The three
+required secret references are therefore available for reconstruction.
+Receipts: `f6cabd28-eef0-4da8-bb98-8f9e17aa4df2` (migration),
+`8628d474-8d90-405c-bb00-3eb306e80dae` (stable secret),
+`2a8bbf39-366b-4622-8413-6824cc319b24` (persistent JWKS).
+Application correction: [6ae5e5d](https://github.com/acorsica/acorsica.org/commit/6ae5e5d5d5c2ace3c3ea736cb3742649cee3bc65).
+
+For the first permanent installation, `install-fracta2.sh --check` verifies
+the mainline checkouts, selected private Vault references, pinned CA, systemd
+candidate and available port, without modifying system configuration.
+`--apply` is the exact-state, resumable initial installation, using the
+existing owner/authorized privileged execution path. It reads only the three
+named Vault values into a private temporary directory and never prints them;
+it refuses divergent pre-existing files, materializes root-owned credentials,
+installs the unit, starts it, checks live health and OAuth/CIMD metadata, then
+enables it at boot. It leaves DNS and Caddy untouched. Do not treat script
+availability as delegated super authority or the dry run as service activation.
+
+The qualification processes were stopped and temporary files removed. Until
+the permanent unit is actually started and verified, systemd activation is
+still outstanding.
