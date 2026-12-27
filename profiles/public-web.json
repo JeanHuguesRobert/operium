@@ -34,7 +34,8 @@
     "orta",
     "capable",
     "corti",
-    "2038"
+    "2038",
+    "une-vie-parmi-les-possibles"
   ],
   "endpoints": {
     "https://cogentia.fractavolta.com/ops/dashboard": {
