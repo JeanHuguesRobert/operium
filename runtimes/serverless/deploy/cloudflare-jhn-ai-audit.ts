@@ -11,8 +11,14 @@ import { createJhnVaultSecretLease } from '../../../../inseme/apps/platform/scri
 import {inferWorkersFreePlan} from './cloudflare-workers-free-plan.js';
 
 const CONFIGURED_API_BASE = 'https://api.cloudflare.com/client/v4';
-const action = Deno.args[0] || 'audit';
-if (!['audit','smoke'].includes(action)) throw Error('unsupported_cloudflare_action');
+const [action='audit', ...window] = Deno.args;
+if (!['audit','smoke','usage'].includes(action) || (window.length !== 0 && (action !== 'usage' || window.length !== 2))) throw Error('unsupported_cloudflare_action');
+if (window.length) {
+  const [a,b] = window.map(Date.parse);
+  if (!window.every(x=>/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(x)) ||
+      !Number.isFinite(a) || !Number.isFinite(b) || b<=a || b-a>3600000 || b>Date.now() || a<Date.now()-7*86400000)
+    throw Error('invalid_usage_observation_window');
+}
 // Fixed one-line PUBLIC text, 1 model, 1 request, no fallback, no query-sourced data.
 const SMOKE_MODEL = '@cf/google/embeddinggemma-2';
 const SMOKE_TEXT = 'Cogentia construit une mémoire documentaire ouverte, réversible et multilingue.';
@@ -26,7 +32,7 @@ const vault = createJhnVaultSecretLease({client: admin});
 let report: Record<string, unknown> = {
   schema: 'operium.cloudflare_workers_ai_vault_audit.v1',
   instance: 'jhn',
-  read_only: action === 'audit',
+  read_only: action !== 'smoke',
   action,
   monetary_budget_usd: 0,
   vault_refs: ['jhn-vault:cloudflare_account_id','jhn-vault:cloudflare_api_key'],
@@ -98,6 +104,71 @@ try {
         plan_verified_free: freeInferred,
         inference_allowed: action === 'smoke' && eligible,
       };
+      if (action === 'usage') {
+        const scopeDigest = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(accountId.toLowerCase()));
+        report.account_scope = 'cf-'+Array.from(new Uint8Array(scopeDigest),b=>b.toString(16).padStart(2,'0')).join('');
+        // Read-only account-wide aggregate, never a per-attempt settlement.
+        // Adaptive analytics may be sampled or delayed; no value is imputed
+        // to an unknown invocation and no budget state is changed.
+        const end = new Date();
+        const start = new Date(end);
+        start.setUTCHours(0,0,0,0);
+        const utc = (d: Date) => d.toISOString().replace(/\.\d{3}Z$/, 'Z');
+        const query = 'query WorkersAiUsage($account: string!, $start: Time!, $end: Time!) { viewer { accounts(filter: { accountTag: $account }) { aiInferenceAdaptiveGroups(limit: 1, filter: { datetime_geq: $start, datetime_lt: $end }) { count sum { totalNeurons } } } } }';
+        const scope = { start: utc(start), end: utc(end) };
+        try {
+          const res = await fetch(CONFIGURED_API_BASE + '/graphql', {
+            method:'POST', redirect:'error',
+            headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},
+            body:JSON.stringify({query,variables:{account:accountId,...scope}}),
+            signal:AbortSignal.timeout(12000),
+          });
+          const body = await res.json().catch(()=>null);
+          const accounts = body?.data?.viewer?.accounts;
+          const rows = accounts?.[0]?.aiInferenceAdaptiveGroups;
+          const row = rows?.[0];
+          const valid = res.ok && !body?.errors?.length && Array.isArray(accounts) &&
+            accounts.length === 1 && Array.isArray(rows) && rows.length === 1 &&
+            Number.isFinite(row?.count) && row.count >= 0 &&
+            Number.isFinite(row?.sum?.totalNeurons) && row.sum.totalNeurons >= 0;
+          report.analytics = {
+            ...scope, http_status:res.status,
+            status:valid?'aggregate_observed':'unavailable_or_empty',
+            requests:valid?row.count:null,
+            neurons:valid?row.sum.totalNeurons:null,
+            error_classes:Array.isArray(body?.errors)?body.errors.map((e:Record<string,unknown>)=>
+              (e.extensions as Record<string,unknown>)?.code).filter((c:unknown)=>typeof c==='string'&&/^[a-zA-Z0-9_-]{1,60}$/.test(c)).slice(0,4):[],
+            measurement:'adaptive_account_aggregate_not_per_attempt',
+          };
+        } catch {
+          report.analytics = {...scope,status:'transport_unavailable',requests:null,neurons:null};
+        }
+        if (window.length) {
+          const [start,end] = window;
+          // Individual metadata only; no prompts, response text or IDs.
+          // An unsampled record is evidence of a provider observation, not
+          // automatically proof of correlation with a particular local Act.
+          const query = 'query WorkersAiIncident($account: string!, $start: Time!, $end: Time!) { viewer { accounts(filter: { accountTag: $account }) { aiInferenceAdaptive(limit: 100, filter: { datetime_geq: $start, datetime_lt: $end }) { datetime modelId requestSource errorCode inferenceTimeMs inputTokens outputTokens neurons sampleInterval requestBytesIn } } } }';
+          try {
+            const res = await fetch(CONFIGURED_API_BASE+'/graphql', {
+              method:'POST',redirect:'error',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},
+              body:JSON.stringify({query,variables:{account:accountId,start,end}}),
+              signal:AbortSignal.timeout(12000),
+            });
+            const body=await res.json().catch(()=>null);
+            const accounts=body?.data?.viewer?.accounts;
+            const rows=accounts?.[0]?.aiInferenceAdaptive;
+            const fields=['errorCode','inferenceTimeMs','inputTokens','outputTokens','neurons','sampleInterval','requestBytesIn'];
+            const valid=res.ok&&!body?.errors?.length&&Array.isArray(accounts)&&accounts.length===1&&Array.isArray(rows)&&rows.length<100&&rows.every((r:Record<string,unknown>)=>
+              typeof r.datetime==='string'&&Number.isFinite(Date.parse(r.datetime))&&Date.parse(r.datetime)>=Date.parse(start)&&Date.parse(r.datetime)<Date.parse(end)&&
+              typeof r.modelId==='string'&&/^[@a-zA-Z0-9_./-]{1,160}$/.test(r.modelId)&&typeof r.requestSource==='string'&&/^[a-zA-Z0-9 _-]{1,40}$/.test(r.requestSource)&&
+              fields.every(k=>typeof r[k]==='number'&&Number.isFinite(r[k])&&(r[k] as number)>=0));
+            report.incident={start,end,http_status:res.status,status:valid?'rows_observed':'unavailable_or_truncated',
+              rows:valid?rows.map((r:Record<string,unknown>)=>Object.fromEntries(['datetime','modelId','requestSource',...fields].map(k=>[k,r[k]]))):null,
+              error_classes:Array.isArray(body?.errors)?body.errors.map((e:Record<string,unknown>)=>(e.extensions as Record<string,unknown>)?.code).filter((c:unknown)=>typeof c==='string'&&/^[a-zA-Z0-9_-]{1,60}$/.test(c)).slice(0,4):[]};
+          } catch { report.incident={start,end,status:'transport_unavailable',rows:null}; }
+        }
+      }
       if (action === 'smoke') {
         if (!eligible) {
           report.smoke = {attempted:false,reason:'not_admitted_by_free_plan_preflight'};
