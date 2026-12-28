@@ -17,6 +17,15 @@
       "edge_fragment": "cogentia.caddy",
       "vhost": "https://cogentia.fractavolta.com, https://cop.fractavolta.com",
       "audience": "exact-page"
+    },
+    "oleole-public": {
+      "canonical_url": "https://oleole.acorsica.org/",
+      "title": "Olé Olé",
+      "description": "Carte territoriale publique de présence et de contexte, servie directement par Fracta2.",
+      "target_audience": "Tout public intéressé par le territoire corse et ses possibilités",
+      "edge_fragment": "oleole.caddy",
+      "vhost": "https://oleole.acorsica.org",
+      "audience": "exact-page"
     }
   },
   "published_books": [
