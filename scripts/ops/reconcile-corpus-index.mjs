@@ -18,7 +18,7 @@ const sha256=/^[0-9a-f]{64}$/;
 export function documentReceipt(update,status){
  if(update?.ok!==true||status?.ok!==true||status.built!==true||
     update.mode!=='update'||status.mode!=='update'||
-    update.source_scope!=='local_worktrees'||status.source_scope!==update.source_scope||
+    !['local_worktrees','published_git'].includes(update.source_scope)||status.source_scope!==update.source_scope||
     !sha256.test(update.source_observation_hash||'')||update.source_observation_hash!==status.source_observation_hash||
     !sha256.test(update.index_hash||'')||update.index_hash!==status.index_hash||
     update.updated_at!==status.updated_at||update.documents!==status.documents||update.chunks!==status.chunks||
@@ -27,7 +27,7 @@ export function documentReceipt(update,status){
     update.source_repo_count!==status.source_repo_count||
     update.source_cached_drift!==status.source_cached_drift||update.source_cached_unknown!==status.source_cached_unknown)
    return {ok:false,error:'document_index_receipt_unverified'};
- return {ok:true,detail:{ok:true,state:'local_verified',scope:status.source_scope,
+ return {ok:true,detail:{ok:true,state:status.source_scope==='published_git'?'published_verified':'local_verified',scope:status.source_scope,
    index_hash:status.index_hash,source_observation_hash:status.source_observation_hash,updated_at:status.updated_at,
    source_repo_count:status.source_repo_count,cached_drift:status.source_cached_drift,cached_unknown:status.source_cached_unknown,
    documents:status.documents,chunks:status.chunks,searchable_public:status.searchable_public,partial:status.partial,

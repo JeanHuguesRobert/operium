@@ -35,3 +35,17 @@ test('signal failure is recorded separately from documentary verification',async
  assert.equal(r.ok,true);assert.equal(r.detail.state,'local_verified');
  assert.deepEqual(r.detail.embedding_wake,{ok:false,state:'deferred'});
 });
+
+test('published Git snapshot receipt preserves exact scope and witness checks',()=>{
+ const published={...update,source_scope:'published_git',source_cached_drift:0,source_cached_unknown:0};
+ assert.equal(documentReceipt(published,{...published,built:true}).detail.state,'published_verified');
+ for(const changed of [{source_scope:'local_worktrees'},{source_observation_hash:'c'.repeat(64)},{source_repo_count:3},{index_hash:'c'.repeat(64)}])
+  assert.equal(documentReceipt(published,{...published,built:true,...changed}).ok,false);
+ assert.equal(documentReceipt({...published,source_scope:'unknown'},{...published,built:true,source_scope:'unknown'}).ok,false);
+});
+test('published verification reaches the enrolled wake',async()=>{
+ const published={...update,source_scope:'published_git',source_cached_drift:0,source_cached_unknown:0};
+ let n=0;
+ const r=await run({...resources,exec:async()=>({stdout:JSON.stringify(++n===1?published:n===2?{...published,built:true}:{ok:true,state:'requested'})})});
+ assert.equal(r.detail.state,'published_verified');assert.equal(r.detail.embedding_wake.state,'requested');assert.equal(n,3);
+});
