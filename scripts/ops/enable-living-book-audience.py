@@ -68,6 +68,9 @@ def plan_surface(id,profile,edge=EDGE):
     return host,route,target,old,s.replace(opening,opening+'\n'+line,1).encode()
 
 
+def reload_caddy():
+    run('caddy','reload','--config','/etc/caddy/Caddyfile','--force')
+
 def qualify_imports(source,target,new,edge=EDGE,main=Path('/etc/caddy/Caddyfile'),snippet_name=None):
     with tempfile.TemporaryDirectory(prefix='audience-caddy-') as td:
         staging=Path(td)/'edge';staging.mkdir()
@@ -117,14 +120,14 @@ def main():
         if old_shared != source:atomic(shared,source)
         if old!=new:atomic(target,new)
         run('caddy','validate','--config','/etc/caddy/Caddyfile','--adapter','caddyfile')
-        run('systemctl','reload','caddy')
+        reload_caddy()
     except Exception:
         if old!=new:atomic(target,old)
         if old_shared is None: shared.unlink(missing_ok=True)
         else: atomic(shared,old_shared)
         if old_common is None: common.unlink(missing_ok=True)
         else: atomic(common,old_common)
-        run('systemctl','reload','caddy')
+        reload_caddy()
         raise
     if old_record != data: atomic(record,data)
     print('PASS: public audience enrollment active; ONA publishes observation independently')
