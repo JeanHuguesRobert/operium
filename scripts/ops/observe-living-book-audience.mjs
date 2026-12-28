@@ -32,7 +32,7 @@ function addTraffic(v,q,r){
 export function validateAudienceEnrollment(profile){
  if(!profile||!hostPattern.test(profile.canonical_host||''))throw Error('invalid_audience_enrollment');
  if(profile.schema==='living-book.audience-enrollment/v1'&&idPattern.test(profile.book_id||''))return {...profile,id:profile.book_id,canonical_url:'https://'+profile.canonical_host+'/',kind:'book'};
- if(profile.schema==='public-surface.audience-enrollment/v1'&&idPattern.test(profile.surface_id||'')&&/^\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/.test(profile.canonical_path||''))return {...profile,id:profile.surface_id,canonical_url:'https://'+profile.canonical_host+profile.canonical_path,kind:'surface'};
+ if(profile.schema==='public-surface.audience-enrollment/v1'&&idPattern.test(profile.surface_id||'')&&((profile.canonical_path==='/')||/^\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/.test(profile.canonical_path||'')))return {...profile,id:profile.surface_id,canonical_url:'https://'+profile.canonical_host+profile.canonical_path,kind:'surface'};
  throw Error('invalid_audience_enrollment');
 }
 function files(dir){
