@@ -60,7 +60,7 @@ def plan_surface(id,profile,edge=EDGE):
     if not re.fullmatch(r'[a-z0-9-]+\.caddy',fragment) or not re.fullmatch(r'https://[a-z0-9.-]+(?:, https://[a-z0-9.-]+)*',vhost) or 'https://'+host not in vhost.split(', '):raise ValueError('invalid_surface_vhost')
     target=edge/fragment
     if target.is_symlink():raise ValueError('unexpected_edge_symlink')
-    old=target.read_bytes();s=old.decode();opening=vhost+' {';line='    import public_surface_audience '+id+' '+host+' '+route
+    old=target.read_bytes();s=old.decode();opening=vhost+' {';audience_path='/audience.json' if route=='/' else route.rstrip('/')+'/audience.json';line='    import public_surface_audience '+id+' '+host+' '+route+' '+audience_path
     if s.count(opening)!=1:raise ValueError('unsupported_existing_vhost')
     if line in s:return host,route,target,old,old
     if re.search(r'^\s*(?:log|skip_log|log_skip|import)\b',s,re.M):raise ValueError('existing_audience_or_custom_logging')

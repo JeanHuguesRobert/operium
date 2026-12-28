@@ -32,7 +32,7 @@
 	}
 	@surface_audience_json {
 		host {args[1]}
-		path {args[2]}/audience.json
+		path {args[3]}
 	}
 	handle @surface_audience_json {
 		root * /var/lib/cogentia/state/living-book-audience
