@@ -115,6 +115,9 @@ def main():
     logfile=LOGS/args.book/'access.jsonl'
     if not logfile.exists():
         run('install','-m','0644','-o','caddy','-g','ubuntu','/dev/null',str(logfile))
+    else:
+        run('chown','caddy:ubuntu',str(logfile))
+        run('chmod','0644',str(logfile))
     old_shared=shared.read_bytes() if shared.exists() else None
     old_common=common.read_bytes() if common.exists() else None
     old_record=record.read_bytes() if record.exists() else None
