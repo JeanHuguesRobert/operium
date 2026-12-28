@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {gzipSync} from 'node:zlib';import {readPublicSurfaceAudience} from '../lib/node-agent/public-surface-audience-view.js';
-import {observeBook,runScheduledHeartbeat} from './ops/observe-living-book-audience.mjs';
+import {observeBook,runScheduledHeartbeat,validateAudienceEnrollment} from './ops/observe-living-book-audience.mjs';
 const now=Date.parse('2026-12-26T12:00:00Z');const p={schema:'living-book.audience-enrollment/v1',book_id:'fixture',canonical_host:'fixture.example'};
 const row=(uri,status=200,method='GET',host=p.canonical_host)=>JSON.stringify({ts:now/1000-1,status,request:{host,uri,method}})+'\n';
 test('safe counts across active and rotated files; assets and unsuccessful requests excluded',t=>{
