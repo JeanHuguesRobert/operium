@@ -54,7 +54,8 @@ def plan(book,profiles=PROFILES,edge=EDGE):
 def plan_surface(id,profile,edge=EDGE):
     if not SLUG.fullmatch(id) or profile.get('audience')!='exact-page':raise ValueError('invalid_surface')
     url=urlsplit(profile['canonical_url']);host=url.hostname;route=url.path
-    if url.scheme!='https' or not HOST.fullmatch(host or '') or url.netloc!=host or url.query or url.fragment or not re.fullmatch(r'/[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*',route):raise ValueError('invalid_surface_url')
+    valid_route = route == '/' or bool(re.fullmatch(r'/[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*', route))
+    if url.scheme!='https' or not HOST.fullmatch(host or '') or url.netloc!=host or url.query or url.fragment or not valid_route:raise ValueError('invalid_surface_url')
     fragment=profile['edge_fragment'];vhost=profile['vhost']
     if not re.fullmatch(r'[a-z0-9-]+\.caddy',fragment) or not re.fullmatch(r'https://[a-z0-9.-]+(?:, https://[a-z0-9.-]+)*',vhost) or 'https://'+host not in vhost.split(', '):raise ValueError('invalid_surface_vhost')
     target=edge/fragment
