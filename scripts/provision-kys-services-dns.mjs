@@ -2,7 +2,7 @@
 /**
  * Idempotent Cloudflare DNS-only CNAME provisioning for a FIXED allowlist.
  * No secret is printed. Default is read-only; --apply is explicit.
- * --site=services (default; backward-compatible), --site=museum, --site=orta or --site=cogentia or --site=corti or --site=2038 or --site=pertitellu or --site=corpus or --site=memoires.
+ * --site=services (default; backward-compatible), --site=museum, --site=orta, --site=cogentia, --site=corti, --site=2038, --site=pertitellu, --site=corpus, --site=memoires or --site=oleole.
  * Run on the authorized operator workstation with CLOUDFLARE_API_TOKEN set,
  * or CLOUDFLARE_API_KEY (with CLOUDFLARE_EMAIL only for legacy global-key auth).
  * CLI availability and token access do not supply COP effect authorization.
@@ -18,12 +18,13 @@ const SITES = Object.freeze({
   pertitellu: Object.freeze({ zone: 'baronsmariani.org', name: 'pertitellu.baronsmariani.org', target: 'fracta.fractavolta.com' }),
   '2038': Object.freeze({ zone: 'baronsmariani.org', name: '2038.baronsmariani.org', target: 'fracta.fractavolta.com' }),
   memoires: Object.freeze({ zone: 'baronsmariani.org', name: 'memoires.baronsmariani.org', target: 'fracta.fractavolta.com' }),
+  oleole: Object.freeze({ zone: 'acorsica.org', name: 'oleole.acorsica.org', target: 'fracta.fractavolta.com' }),
   museum: Object.freeze({ zone: 'baronsmariani.org', name: 'museum.baronsmariani.org', target: 'fracta.fractavolta.com' }),
 })
 const argv = process.argv.slice(2)
 const selectors = argv.filter(arg => arg.startsWith('--site='))
-if (selectors.length > 1 || argv.some(arg => arg !== '--apply' && !arg.startsWith('--site='))) {
-  console.error('Usage: provision-kys-services-dns.mjs [--site=services|--site=museum|--site=orta|--site=cogentia|--site=corti|--site=2038|--site=pertitellu|--site=corpus|--site=memoires] [--apply]')
+if (selectors.length > 1 || argv.some(arg => !['--apply','--migrate'].includes(arg) && !arg.startsWith('--site='))) {
+  console.error('Usage: provision-kys-services-dns.mjs [--site=services|--site=museum|--site=orta|--site=cogentia|--site=corti|--site=2038|--site=pertitellu|--site=corpus|--site=memoires|--site=oleole] [--apply]')
   process.exit(2)
 }
 const selected = selectors[0]?.slice('--site='.length) || 'services'
@@ -36,6 +37,11 @@ const NAME = SITES[selected].name
 const TARGET = SITES[selected].target
 const API = 'https://api.cloudflare.com/client/v4'
 const apply = argv.includes('--apply')
+const migrate = argv.includes('--migrate')
+if (migrate && selected !== 'oleole') {
+  console.error('BLOCKED: --migrate is currently fixed to --site=oleole')
+  process.exit(2)
+}
 const token = process.env.CLOUDFLARE_API_TOKEN || process.env.CF_API_TOKEN
 const legacyKey = process.env.CLOUDFLARE_API_KEY
 const legacyEmail = process.env.CLOUDFLARE_EMAIL
@@ -113,13 +119,30 @@ try {
   const zone = zones[0].id
   const records = (await cf(`/zones/${zone}/dns_records?name=${encodeURIComponent(NAME)}&per_page=100`)).result
   if (records.length) {
-    if (records.length === 1 && records[0].type === 'CNAME' &&
-        records[0].content.replace(/[.]$/, '').toLowerCase() === TARGET &&
-        records[0].proxied === false) {
+    if (records.length !== 1 || records[0].type !== 'CNAME' || records[0].proxied !== false) {
+      throw Error('CONFLICT: DNS name already has other record(s); manual review required, no changes made')
+    }
+    const current = records[0].content.replace(/[.]$/, '').toLowerCase()
+    if (current === TARGET) {
       console.log('UNCHANGED: existing DNS-only CNAME already matches desired record')
       process.exit(0)
     }
-    throw Error('CONFLICT: DNS name already has other record(s); manual review required, no changes made')
+    if (!(migrate && current === 'jhn-baronsmariani-org.netlify.app')) {
+      throw Error('CONFLICT: existing CNAME target is not the fixed historical Netlify target; no changes made')
+    }
+    if (!apply) {
+      console.log(`DRY-RUN: would migrate DNS-only CNAME ${NAME}: ${current} -> ${TARGET}`)
+      process.exit(0)
+    }
+    const payload = { type: 'CNAME', name: NAME, content: TARGET, proxied: false, ttl: records[0].ttl === 1 ? 1 : 300 }
+    const updated = (await cf(`/zones/${zone}/dns_records/${records[0].id}`, {
+      method: 'PUT', body: JSON.stringify(payload),
+    })).result
+    if (updated.name !== NAME || updated.type !== 'CNAME' || updated.content.replace(/[.]$/, '').toLowerCase() !== TARGET || updated.proxied !== false) {
+      throw Error('Provider response does not match desired migrated record; inspect zone')
+    }
+    console.log(`MIGRATED: ${updated.name} CNAME ${current} -> ${updated.content} (DNS-only), record id ${updated.id}`)
+    process.exit(0)
   }
   if (!apply) {
     console.log(`DRY-RUN: would create DNS-only CNAME ${NAME} -> ${TARGET}`)
