@@ -98,9 +98,9 @@ def main():
     record=ENROLL/(args.book+'.json');data=(json.dumps(enrollment)+'\n').encode()
     if any(p.is_symlink() for p in (shared,record,ENROLL,LOGS,LOGS/args.book)):raise ValueError('unexpected_enrollment_symlink')
     common=EDGE/CLASS_NAME;common_data=CLASS_SOURCE.read_bytes()
-    if common.is_symlink() or (common.exists() and common.read_bytes()!=common_data):raise ValueError('common_class_profile_differs')
-    if shared.exists() and shared.read_bytes()!=source:raise ValueError('shared_profile_differs')
-    if record.exists() and record.read_bytes()!=data:raise ValueError('enrollment_differs')
+    if common.is_symlink():raise ValueError('common_class_profile_symlink')
+    if shared.is_symlink():raise ValueError('shared_profile_symlink')
+    if record.is_symlink():raise ValueError('enrollment_symlink')
     print('PLAN:',host,'category-only log and exact JSON route; existing reader preserved',flush=True)
     # Exercise the actual wildcard import order, not a concatenated snippet.
     # Use copies of the live fragments; no privileged or live writes here.
@@ -109,20 +109,24 @@ def main():
     if os.geteuid()!=0:raise ValueError('owner_sudo_required')
     run('install','-d','-m','0755','-o','root','-g','root',str(ENROLL),str(LOGS))
     run('install','-d','-m','2750','-o','caddy','-g','ubuntu',str(LOGS/args.book))
-    old_shared=shared.exists();old_common=common.exists()
+    old_shared=shared.read_bytes() if shared.exists() else None
+    old_common=common.read_bytes() if common.exists() else None
+    old_record=record.read_bytes() if record.exists() else None
     try:
-        if not old_common:atomic(common,common_data)
-        if not old_shared:atomic(shared,source)
+        if old_common != common_data:atomic(common,common_data)
+        if old_shared != source:atomic(shared,source)
         if old!=new:atomic(target,new)
         run('caddy','validate','--config','/etc/caddy/Caddyfile','--adapter','caddyfile')
         run('systemctl','reload','caddy')
     except Exception:
         if old!=new:atomic(target,old)
-        if not old_shared:shared.unlink(missing_ok=True)
-        if not old_common:common.unlink(missing_ok=True)
+        if old_shared is None: shared.unlink(missing_ok=True)
+        else: atomic(shared,old_shared)
+        if old_common is None: common.unlink(missing_ok=True)
+        else: atomic(common,old_common)
         run('systemctl','reload','caddy')
         raise
-    if not record.exists():atomic(record,data)
+    if old_record != data: atomic(record,data)
     print('PASS: public audience enrollment active; ONA publishes observation independently')
 
 if __name__=='__main__':main()
