@@ -549,6 +549,40 @@ peak RSS), subsequent current-result verification 1.67 s (52844 KiB peak RSS).
 These are per-process maximum RSS observations, not aggregate cgroup peaks.
 Tests: `python3 -B scripts/test-reconcile-living-books-build.py`.
 
+### Self-hosted Living Book source — 28 December 2026
+
+The existing local build and publication workers accept an explicit self-hosted
+Factory source and a committed profile locator. The initial qualified source is
+`cogentia`, with `projects/cogentia/deploy/publication-profiles.json`:
+
+```sh
+node scripts/ops/reconcile-living-books-build.mjs cogentia projects/cogentia/deploy/publication-profiles.json
+node scripts/ops/reconcile-living-book-publication.mjs cogentia cogentia projects/cogentia/deploy/publication-profiles.json
+```
+
+The existing Barons-Mariani resource build/delivery program consumes this
+profile and exact source revision; self-hosted Factory identity is that same
+revision. Reader-only entries carry verified working and tract layers, not
+fabricated resource selections or resource receipts. The existing per-source
+custody/recovery mechanism uses the `living-books-compute/cogentia` subdirectory
+and materializes one committed worktree. There is no Barons preview predecessor
+for the self-hosted reader. The ordinary Barons pipeline retains its declared
+Factory pin and preview predecessor. Additional foreign source types are not
+yet admitted by these explicit adapters.
+
+The production publication consumer independently rechecks source freshness,
+local artifact receipt and the current release, then uses the existing owner
+broker. The Cogentia owner was enrolled separately; the profile and ONA
+calendar convey no additional authority. The ordinary catalogue can forward
+a verified build to the selected publication target and observe a push on
+the selected source. No new daemon or scheduler.
+
+Reality Test: exact Cogentia main 9c0f9708, local compute 2487 ms,
+`BUILD_VERIFIED`, cold reuse `current`, common delivery
+`CURRENT_VERIFIED` (24 files), no duplicate activation. See
+[Factory #274](https://github.com/JeanHuguesRobert/cogentia/issues/274)
+for the subsequent calendar and public-change qualification.
+
 ### Local publication and remote compute cutover — 22 December 2026
 
 Barons-Mariani `f868ac68` adds `--latest-local` to the common preparation
