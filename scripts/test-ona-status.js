@@ -32,6 +32,8 @@ try {
     ok: true,
     service: "fractavolta-guide",
     context: { semantic_retrieval: { state: "degraded" } },
+    effectiveness:{schema:"cogentia.guide-effectiveness/v1",state:"degraded_observed",completed:3,
+      outcomes:{synthesis_candidate:1,documentary_leads:2},latest:{reason:"guide_daily_ceiling"}}
   });
   const aggregatorPort = await startMockService({
     ok: true,
@@ -73,7 +75,7 @@ try {
   }), "http://100.122.121.68:8793/health?quick=1");
 
   const kinds = cycle.probes.map(probe => probe.probe_kind);
-  assert.deepEqual(kinds, ["ona", "gateway", "inox", "guide_semantic", "aggregator"]);
+  assert.deepEqual(kinds, ["ona", "gateway", "inox", "guide_semantic", "guide_effectiveness", "aggregator"]);
   assert.ok(cycle.probes.every(probe => probe.skipped || probe.ok === true));
 
   const degradedGuideCycle = await probeOnaServices(catalogue, {
@@ -85,6 +87,11 @@ try {
   const degradedGuide = degradedGuideCycle.probes.find(probe => probe.probe_kind === "guide_semantic");
   assert.equal(degradedGuide.ok, false);
   assert.equal(degradedGuide.result.error, "guide_semantic_retrieval_degraded");
+  const effectiveness=degradedGuideCycle.probes.find(p=>p.probe_kind==="guide_effectiveness");
+  assert.equal(effectiveness.ok,false);assert.equal(effectiveness.result.documentary_leads,2);
+  assert.equal(effectiveness.result.latest_reason,"guide_daily_ceiling");
+  const unknown=cycle.probes.find(p=>p.probe_kind==="guide_effectiveness");
+  assert.equal(unknown.ok,null);assert.equal(unknown.skipped,true);
 
   const failedCycle = {
     probes: [
@@ -152,7 +159,7 @@ try {
     probe: false,
   });
   assert.equal(workerResult.ok, true);
-  assert.equal(workerResult.cycle.probes.filter(probe => probe.skipped).length, 5);
+  assert.equal(workerResult.cycle.probes.filter(probe => probe.skipped).length, 6);
 
   const sourceAtStartup={operium:{branch:"main",revision:"a".repeat(40),dirty:false}};
   const httpServer = createOnaHttpServer({
