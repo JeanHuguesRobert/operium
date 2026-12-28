@@ -306,6 +306,12 @@ links back to [the public observer](https://cogentia.fractavolta.com/ops/dashboa
 The native NASA traffic projection federates enrolled books and other public
 surfaces, without adding their independent time windows to Corpus totals.
 
+The same mechanism now enrolls `oleole-public`, the canonical Olé Olé surface
+at `https://oleole.acorsica.org/`. Its exact-page audience observation is
+independent of API traffic, so context polling, presence APIs and other service
+requests are not counted as page visits. Olé Olé therefore appears in La NASA
+as a public surface using the same `public-surface.audience/v1` contract.
+
 Owner-operated first enrollment (same existing installer):
 
     sudo python3 -B /srv/cogentia/repos/operium/scripts/ops/enable-living-book-audience.py nasa-public --apply
