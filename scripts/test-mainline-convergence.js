@@ -194,6 +194,24 @@ test('standalone console manifests do not require service dependency preparation
  assert.equal(livingPreparationKind('operium',['apps/other/package.json']),'unsupported');
  assert.equal(livingPreparationKind('cogentia',consolePaths),'unsupported');
 });
+test('independent Olé Olé build addition does not manufacture shared dependency preparation',async()=>{
+ const {appBuildScriptAdditionsOnlyManifestChange}=await import('./ops/mainline-convergence.js');
+ const m={name:'@inseme/app-oleole',scripts:{build:'vite build','build:fracta-preview':'node scripts/build-fracta-preview.js'},dependencies:{vite:'1'}};
+ const a={...m,scripts:{...m.scripts,'build:fracta-public':'VITE_BASE_PATH=/ VITE_OUT_DIR=dist-fracta-public node scripts/build-fracta-preview.js'}};
+ const compare=x=>appBuildScriptAdditionsOnlyManifestChange(JSON.stringify(m),JSON.stringify(x));
+ assert.equal(compare(a),true);
+ for(const x of [m,{...a,dependencies:{vite:'2'}},{...a,scripts:{...a.scripts,postinstall:'node changed.js'}},
+   {...a,scripts:{...a.scripts,build:'other'}},{...a,scripts:{...a.scripts,'build:fracta-preview':'other'}},
+   {...a,scripts:{...a.scripts,'build:fracta-public':null}}])assert.equal(compare(x),false);
+ const p=['apps/oleole/package.json','apps/oleole/scripts/build-fracta-preview.js'];
+ assert.equal(livingPreparationKind('inseme',p),'unsupported');
+ const opt={oleoleBuildOnly:true};
+ assert.equal(livingPreparationKind('inseme',p,opt),'none');
+ assert.equal(livingPreparationKind('inseme',[...p,'pnpm-lock.yaml'],opt),'unsupported');
+ assert.equal(livingPreparationKind('inseme',[...p,'packages/cop-core/src/index.ts'],opt),'cop_core_build');
+ assert.equal(livingPreparationKind('inseme',[...p,'apps/platform/package.json'],opt),'unsupported');
+ assert.equal(livingPreparationKind('cogentia',p,opt),'unsupported');
+});
 test('root pnpm lock-only update requires proof of a prepared installation',()=>{
  assert.equal(livingPreparationKind('cogentia',['pnpm-lock.yaml']),'pnpm_prepared');
  assert.equal(livingPreparationKind('cogentia',['pnpm-lock.yaml','package.json']),'unsupported');

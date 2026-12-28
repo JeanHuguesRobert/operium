@@ -346,14 +346,38 @@ export function npmDevelopmentOnlyChange(beforeManifest,afterManifest,beforeLock
   return isDeepStrictEqual(a,b)&&isDeepStrictEqual(x,y);
  }catch{return false;}
 }
+// Adding a named app build entrypoint is not a change to the installed
+// package graph. Retain all existing scripts, lifecycle and manifest fields.
+// Only use this comparison for a build belonging to an independent consumer.
+export function appBuildScriptAdditionsOnlyManifestChange(before,after){
+ try{
+  const a=JSON.parse(before),b=JSON.parse(after);
+  if(![a,b].every(v=>v&&v.scripts&&typeof v.scripts==='object'&&!Array.isArray(v.scripts)))return false;
+  let added=0;
+  for(const [key,command] of Object.entries(b.scripts)){
+   if(Object.hasOwn(a.scripts,key))continue;
+   if(!/^build:[a-z0-9]+(?:-[a-z0-9]+)*$/.test(key)||typeof command!=='string'||!command.trim())return false;
+   delete b.scripts[key];added++;
+  }
+  return added>0&&isDeepStrictEqual(a,b);
+ }catch{return false;}
+}
+const oleoleBuildManifest='apps/oleole/package.json';
+const oleoleBuildScript='apps/oleole/scripts/build-fracta-preview.js';
 const inoxExperimentalRoots=Object.freeze(['experiments/javascript-inox','tools/inox-image','package-lock.json']);
-export function livingPreparationKind(name,paths,{copCoreTestOnly=false,cogentiaRoutingTestOnly=false,inoxHistoricalBuildOnly=false,inoxDevelopmentOnly=false}={}){
+export function livingPreparationKind(name,paths,{copCoreTestOnly=false,cogentiaRoutingTestOnly=false,inoxHistoricalBuildOnly=false,inoxDevelopmentOnly=false,oleoleBuildOnly=false}={}){
  // The public standalone console has its own npm graph and static
  // build. Neither MCP, Consent nor ONA loads these two manifests.
  // Its dependency preparation belongs to the console, not this worker.
  const independentConsole=name==='operium'?
   new Set(['apps/console/package.json','apps/console/package-lock.json']):new Set();
- const required=paths.filter(p=>!independentConsole.has(p)&&livingPreparationRequired([p])&&
+ // Olé Olé's static Vite build is a separate consumer. A proven
+ // script-only manifest delta and its existing build entrypoint do not
+ // change the MCP/Consent/ONA dependency preparation contract. Shared
+ // workspace locks, dependency fields and other inputs remain checked.
+ const independentAppBuild=name==='inseme'&&oleoleBuildOnly?
+  new Set([oleoleBuildManifest,oleoleBuildScript]):new Set();
+ const required=paths.filter(p=>!independentConsole.has(p)&&!independentAppBuild.has(p)&&livingPreparationRequired([p])&&
    !(name==='inseme'&&copCoreTestOnly&&p==='packages/cop-core/package.json')&&
    !(name==='cogentia'&&cogentiaRoutingTestOnly&&p==='package.json'));
  if(!required.length)return 'none';
@@ -608,7 +632,11 @@ export function preparationForRevision(name,from,to,consumer){
    paths.length===2&&paths.includes('package.json')&&paths.includes('package-lock.json')&&
    npmDevelopmentOnlyChange(...['package.json','package-lock.json'].flatMap(file=>
      [from,to].map(rev=>run('git',['-C',repo,'show',rev+':'+file]))));
- return livingPreparationKind(name,paths,{copCoreTestOnly,cogentiaRoutingTestOnly,inoxHistoricalBuildOnly,inoxDevelopmentOnly});
+ const oleoleBuildOnly=name==='inseme'&&['mcp','consent','ona'].includes(consumer)&&
+   paths.includes(oleoleBuildManifest)&&appBuildScriptAdditionsOnlyManifestChange(
+     run('git',['-C',repo,'show',from+':'+oleoleBuildManifest]),
+     run('git',['-C',repo,'show',to+':'+oleoleBuildManifest]));
+ return livingPreparationKind(name,paths,{copCoreTestOnly,cogentiaRoutingTestOnly,inoxHistoricalBuildOnly,inoxDevelopmentOnly,oleoleBuildOnly});
 }
 async function livingAdapters(target=livingTargets.mcp){
  const {observeMcpSources}=await import(pathToFileURL(path.join(canonicalMcp,'scripts/lib/mcp-source-observation.js')).href);

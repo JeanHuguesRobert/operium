@@ -155,6 +155,18 @@ not an exemption or an automatic dependency installation. Changes to
 runtime dependencies or other manifest fields remain subject to their
 own preparation contract.
 
+A separate Olé Olé static-build entrypoint addition is not dependency
+preparation for MCP, Consent or ONA. The 28 December Fracta2 cutover added
+a named build script and parameterized its existing build helper without
+changing the manifest dependency graph or shared lock. Compare the full
+manifest after removing only newly added named build entries; retain all
+existing script, lifecycle and other fields. For these service consumers,
+the qualified app manifest and its existing standalone build helper do
+not require shared dependency preparation. Other manifests, locks and
+COP build inputs retain their normal classification. The normal service
+preflight and restart observation are unchanged. This does not qualify or
+deploy Olé Olé itself.
+
 The legacy job remains available until the owner migration. Do not
 switch MCP before the controller and the actual ONA worker are updated
 and the canonical inputs are ready. The root-owned broker is unchanged
