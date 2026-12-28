@@ -4,8 +4,9 @@ import {readFile} from 'node:fs/promises';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {observeHomeostasis} from '../../lib/node-agent/homeostasis.js';
 
-const repo='/srv/cogentia/repos/barons-Mariani';
-const root='/var/lib/cogentia/state/living-books-compute';
+const repos='/srv/cogentia/repos';
+const implementation=repos+'/barons-Mariani';
+const computeRoot='/var/lib/cogentia/state/living-books-compute';
 const env=()=>Object.fromEntries(['PATH','HOME','USER','LOGNAME','LANG','LC_ALL'].filter(k=>process.env[k]).map(k=>[k,process.env[k]]));
 const run=promisify(execFile);
 const defer=(state,desired)=>({ok:true,detail:{ok:true,state,desired}});
@@ -33,8 +34,12 @@ export function publicationResult(result,book){
 // Book selection is from an explicitly enrolled local catalogue target. The
 // fixed owner broker still independently decides which books may be activated.
 export async function runScheduledHeartbeat({args=[]}={}){
- if(args.length!==1||!/^[a-z0-9][a-z0-9-]{0,80}$/.test(args[0]))return {ok:false,error:'invalid_publication_target'};
- const book=args[0], h=observeHomeostasis();
+ if(!/^[a-z0-9][a-z0-9-]{0,80}$/.test(args[0]||'') ||
+    !(args.length===1 || (args.length===3 && args[1]==='cogentia' &&
+       /^projects\/[a-z0-9-]+\/deploy\/publication-profiles\.json$/.test(args[2]))))
+    return {ok:false,error:'invalid_publication_target'};
+ const [book,source='barons-Mariani',profiles]=args;
+ const repo=repos+'/'+source,root=profiles?computeRoot+'/'+source:computeRoot,h=observeHomeostasis();
  if(h.state!=='normal'||(h.available_bytes??0)<512*1024**2)return defer('deferred_resources',null);
  try{
   const {stdout}=await run('git',['-C',repo,'ls-remote','--exit-code','origin','refs/heads/main'],
@@ -46,7 +51,8 @@ export async function runScheduledHeartbeat({args=[]}={}){
   if(held.desired!==desired||held.outcome!=='BUILD_VERIFIED')return defer('deferred_compute',desired);
   const callEnv={...env(),PYTHONDONTWRITEBYTECODE:'1',LIVING_BOOK_FACTORY_REPO:'/srv/cogentia/repos/cogentia'};
   const {stdout:result}=await run('/usr/bin/timeout',['--kill-after=5s','180s','/usr/bin/python3','-B',
-    repo+'/scripts/ops/prepare-living-book-ci-releases.py','--repo',repo,'--latest-local','--book',book,'--publish'],
+    implementation+'/scripts/ops/prepare-living-book-ci-releases.py','--repo',repo,'--latest-local','--book',book,'--publish',
+    ...(profiles?['--profiles',profiles]:[])],
     {env:callEnv,timeout:187000,maxBuffer:4*1024*1024});
   return publicationResult(JSON.parse(result),book);
  }catch(e){

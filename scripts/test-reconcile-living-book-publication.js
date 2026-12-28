@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {publicationResult} from './ops/reconcile-living-book-publication.mjs';
+import {publicationResult,runScheduledHeartbeat} from './ops/reconcile-living-book-publication.mjs';
 const a='a'.repeat(40),book='fixture',item={book_id:book,outcome:'CURRENT_VERIFIED',release:'fixture-release',tree_sha256:'b'.repeat(64)};
 const r={corpus_revision:a,delivery:{freshness:'EXACT_REVISION',build_revision:a,transport:{provider:'local-filesystem'}},books:[item],publication_attempts:[{book_id:book,ok:true,status:'CURRENT_VERIFIED'}]};
 test('current result requires exact local revision and explicit selected book',()=>{
@@ -17,4 +17,9 @@ test('new activation requires a durable HTTPS receipt, not merely a prepared rel
  assert.equal(publicationResult(good,book).detail.state,'verified');
  for(const live of [{...broker.live,receipt_persisted:false},{...broker.live,release:'other'}])
   assert.equal(publicationResult({...good,publication_attempts:[{book_id:book,ok:true,broker:{...broker,live}}]},book).ok,false);
+});
+
+test('unrecognized source or profile cannot start a publication worker',async()=>{
+ for(const args of [[],['fixture','cogentia'],['fixture','other','projects/fixture/deploy/publication-profiles.json'],['fixture','cogentia','../profile.json']])
+  assert.equal((await runScheduledHeartbeat({args})).error,'invalid_publication_target');
 });

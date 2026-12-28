@@ -67,6 +67,12 @@ class Recovery(unittest.TestCase):
             self.assertFalse(m.preview_current(root, "c"*40))
             path.write_text(json.dumps({**r, "publication": "not_attempted"}))
             self.assertFalse(m.preview_current(root, rev))
+    def test_explicit_self_hosted_profile_required(self):
+        for source,profiles in [('cogentia',None),('cogentia','../profiles.json'),
+                                ('other','projects/cogentia/deploy/publication-profiles.json')]:
+            with tempfile.TemporaryDirectory() as td:
+                with self.assertRaisesRegex(ValueError,'invalid_living_book_source'):
+                    m.reconcile(Path(td),source=source,profiles=profiles)
     def test_incomplete_candidate_not_accepted(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)

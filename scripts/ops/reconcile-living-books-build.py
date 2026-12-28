@@ -185,7 +185,12 @@ def preview_current(root, revision):
         return False
 
 
-def reconcile(root=ROOT, repos_root=REPOS):
+def reconcile(root=ROOT, repos_root=REPOS, *, source="barons-Mariani", profiles=None):
+    if (source, profiles) != ("barons-Mariani", None) and not (
+            source == "cogentia" and isinstance(profiles,str)
+            and re.fullmatch(r"projects/[a-z0-9-]+/deploy/publication-profiles\.json",profiles)):
+        raise ValueError("invalid_living_book_source")
+    self_hosted = source == "cogentia"
     root.mkdir(mode=0o700, exist_ok=True)
     directory(root)
     if stat.S_IMODE(root.stat().st_mode) & 0o077:
@@ -197,8 +202,8 @@ def reconcile(root=ROOT, repos_root=REPOS):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return observation("deferred_busy")
-        repo, factory = repos_root / "barons-Mariani", repos_root / "cogentia"
-        sources = {"corpus": repo, "factory": factory}
+        repo, factory = repos_root / source, repos_root / "cogentia"
+        sources = {"corpus": repo} if self_hosted else {"corpus": repo, "factory": factory}
         stage = root / "stage"
         cleanup_inputs(stage, sources)
         desired = remote_main(repo)
@@ -209,19 +214,27 @@ def reconcile(root=ROOT, repos_root=REPOS):
             return observation("deferred_source_advanced", desired=desired)
         # A fallback invocation must not overtake the preview projection:
         # it may itself advance main with a derived commit.
-        if not preview_current(root, desired):
+        if not self_hosted and not preview_current(root, desired):
             return observation("deferred_previews", desired=desired)
-        workflow = git(repo, "show", desired + ":.github/workflows/living-books-resources.yml")
-        pins = re.findall(r"repository: JeanHuguesRobert/cogentia\s+ref: ([a-f0-9]{40})\b", workflow)
-        if len(pins) != 1:
-            raise ValueError("invalid_factory_pin")
-        pin = pins[0]
+        implementation = repos_root / "barons-Mariani"
+        if self_hosted:
+            pin = desired
+            # Reuse the canonical common build implementation, not a second
+            # publisher or arbitrary executable from the source profile.
+            implementation_revision = remote_main(implementation)
+            git(implementation,"diff","--quiet",implementation_revision,"--","scripts",".github/workflows/living-books-resources.yml")
+        else:
+            workflow = git(repo, "show", desired + ":.github/workflows/living-books-resources.yml")
+            pins = re.findall(r"repository: JeanHuguesRobert/cogentia\s+ref: ([a-f0-9]{40})\b", workflow)
+            if len(pins) != 1:
+                raise ValueError("invalid_factory_pin")
+            pin = pins[0]
         builds = root / "builds"
         builds.mkdir(exist_ok=True)
         directory(builds)
         dest = builds / desired
         failure = root / 'build-failure.json'
-        key = local_repair_key(desired, pin, adapter=__file__)
+        key = local_repair_key(desired, pin, *([implementation_revision,profiles] if self_hosted else []), adapter=__file__)
         def finish(r, state):
             # Completion of a verified resource ends its repair episode.
             if failure.exists():
@@ -272,14 +285,18 @@ def reconcile(root=ROOT, repos_root=REPOS):
         started = time.monotonic()
         try:
             git(repo, "worktree", "add", "--quiet", "--detach", str(stage / "corpus"), desired)
-            git(factory, "worktree", "add", "--quiet", "--detach", str(stage / "factory"), pin)
-            (stage / "factory/node_modules").symlink_to(factory / "node_modules", target_is_directory=True)
+            if not self_hosted:
+                git(factory, "worktree", "add", "--quiet", "--detach", str(stage / "factory"), pin)
+            factory_stage = stage / ("corpus" if self_hosted else "factory")
+            (factory_stage / "node_modules").symlink_to(factory / "node_modules", target_is_directory=True)
+            build_program = (implementation if self_hosted else stage/"corpus")/"scripts/ops/living-books-resource-ci.py"
             out = stage / "output"
             out.mkdir()
             try:
-                result = json.loads(run([sys.executable, "-B", str(stage / "corpus/scripts/ops/living-books-resource-ci.py"),
-                    "build", "--repo", str(stage / "corpus"), "--factory", str(stage / "factory"),
-                    "--cache", str(cache), "--artifact", str(out / "artifact"), "--tracts", str(out / "tracts")],
+                result = json.loads(run([sys.executable, "-B", str(build_program),
+                    "build", "--repo", str(stage / "corpus"), "--factory", str(factory_stage),
+                    "--cache", str(cache), "--artifact", str(out / "artifact"), "--tracts", str(out / "tracts"),
+                    *(["--profiles", profiles] if self_hosted else [])],
                     timeout=None))
                 if (result.get("outcome") != "BUILD_VERIFIED" or result.get("corpus_revision") != desired
                         or result.get("factory_revision") != pin or result.get("publication") != "not_attempted"
@@ -314,7 +331,12 @@ def reconcile(root=ROOT, repos_root=REPOS):
 
 if __name__ == "__main__":
     try:
-        print(json.dumps(reconcile(), sort_keys=True))
+        import argparse
+        parser=argparse.ArgumentParser(description=__doc__)
+        parser.add_argument("--source",choices=("barons-Mariani","cogentia"),default="barons-Mariani")
+        parser.add_argument("--profiles")
+        a=parser.parse_args()
+        print(json.dumps(reconcile(ROOT/a.source if a.source!="barons-Mariani" else ROOT,source=a.source,profiles=a.profiles), sort_keys=True))
     except Exception as e:
         print(json.dumps({"ok": False, "error": str(e).splitlines()[0][:240]}))
         sys.exit(1)
