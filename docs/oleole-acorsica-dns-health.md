@@ -52,13 +52,13 @@ The Caddy route is currently loaded in the live Caddy configuration through Frac
 
 ## Historical observation — 2026-08-13
 
-The external DNS zone for `acorsica.org` was updated at Gandi with:
+The external DNS zone for `acorsica.org` was historically updated with:
 
 ```text
 oleole  300  IN  CNAME  jhn-baronsmariani-org.netlify.app.
 ```
 
-The `oleole.acorsica.org` alias is already assigned to the JHN Netlify site.
+The `oleole.acorsica.org` alias was historically assigned to the JHN Netlify site; this is no longer the production routing.
 
 The historical Netlify site also had `oleole.baronsmariani.org` as an alias. This observation is retained only as historical provenance; it is not the current production routing.
 
@@ -66,7 +66,7 @@ The historical Netlify site also had `oleole.baronsmariani.org` as an alias. Thi
 
 | Surface | State | Evidence |
 | --- | --- | --- |
-| Gandi desired DNS | configured | Operator supplied the zone record above. |
+| Historical DNS | recorded | Operator supplied the former Netlify CNAME shown above. |
 | Authoritative DNS resolution | verified | 2026-08-13: `ns1.gandi.net` and `ns2.gandi.net` both returned the CNAME with TTL 300. |
 | Recursive public DNS resolution | verified | 2026-08-13: workstation resolver returned the Netlify CNAME (TTL 104). |
 | Netlify TLS | verified | 2026-08-13: HTTPS smoke requests returned HTTP 200 on both public aliases. |
