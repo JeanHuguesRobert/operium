@@ -552,3 +552,41 @@ test('Consent explicitly recovers incomplete historical startup with current bas
  assert.equal(reconcileLivingMcp(f.adapter,'consent',{recoverUnknownStartup:true}).state,'current');
  assert.deepEqual(f.calls,['baseline','preflight','restart']);
 });
+
+test('installed npm development-only delta requires positive preparation, never a runtime dependency exemption',async()=>{
+ const {npmDevelopmentOnlyChange,livingPreparationKind}=await import('./ops/mainline-convergence.js');
+ const m={name:'fixture',scripts:{build:'tsc'},devDependencies:{typescript:'1'}};
+ const a={...m,devDependencies:{typescript:'2'}};
+ const l=(manifest,version)=>({name:'fixture',lockfileVersion:3,packages:{
+  '':{name:'fixture',devDependencies:manifest.devDependencies},
+  'node_modules/typescript':{version,dev:true}
+ }});
+ const eligible=(next=a,lock=l(next,'2'))=>npmDevelopmentOnlyChange(...[m,next,l(m,'1'),lock].map(JSON.stringify));
+ assert.equal(eligible(),true);
+ const legacy=(manifest,version)=>({...l(manifest,version),lockfileVersion:2,
+  dependencies:{typescript:{version,dev:true}}});
+ const compareLegacy=(next)=>npmDevelopmentOnlyChange(...[m,a,legacy(m,'1'),next].map(JSON.stringify));
+ assert.equal(compareLegacy(legacy(a,'2')),true);
+ assert.equal(compareLegacy({...legacy(a,'2'),dependencies:{typescript:{version:'2',dev:true},runtime:{version:'1'}}}),false);
+ assert.equal(eligible({...a,scripts:{build:'other'}}),false);
+ assert.equal(eligible({...a,dependencies:{fixture:'1'}}),false);
+ assert.equal(eligible(a,{...l(a,'2'),packages:{...l(a,'2').packages,'node_modules/runtime':{version:'1'}}}),false);
+ assert.equal(eligible(a,l(m,'1')),false);
+ const p=['package.json','package-lock.json'];
+ assert.equal(livingPreparationKind('Inox',p),'unsupported');
+ assert.equal(livingPreparationKind('Inox',p,{inoxDevelopmentOnly:true}),'inox_dev_prepared');
+ assert.equal(livingPreparationKind('Inox',[...p,'other.js'],{inoxDevelopmentOnly:true}),'unsupported');
+ const blocked=livingFixture();
+ blocked.adapter.preparationKind=n=>n==='Inox'?'inox_dev_prepared':'none';
+ assert.equal(reconcileLivingMcp(blocked.adapter).state,'dependency_preparation_required');
+ assert.deepEqual(blocked.calls,[]);
+ for(const valid of [false,true]){
+  const f=livingFixture(),observe=f.adapter.observe;
+  f.adapter.observe=()=>({...observe(),Inox:{...observe().Inox,revision:b}});
+  f.adapter.preparationKind=n=>n==='Inox'?'inox_dev_prepared':'none';
+  f.adapter.prepare=(name,source,kind)=>{assert.equal(name,'Inox');f.calls.push('prepare');
+   return {ok:valid,source,kind};};
+  const r=reconcileLivingMcp(f.adapter);
+  assert.equal(r.ok,valid);assert.equal(f.calls.includes('restart'),valid);
+ }
+});

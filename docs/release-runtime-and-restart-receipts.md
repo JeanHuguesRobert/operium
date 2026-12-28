@@ -1,11 +1,24 @@
 ---
+title: "Pinned runtime preflight and durable restart receipts"
+author: unknown
+status: working-paper — active operational documentation
+canonical_url: https://github.com/JeanHuguesRobert/operium/blob/main/docs/release-runtime-and-restart-receipts.md
+provenance:
+  origin_type: repository
+  origin_repository: JeanHuguesRobert/operium
+  origin_ref: 1e4bda1b8f4cec4a50db9e621825a257fa404650
+  origin_date: "2026-11-23"
+  derived_from: []
+review:
+  status: unreviewed
+  reviewed_by: []
 document_role: operational
 document_kind: documentation
 visibility: public
 lifecycle_state: active
 language: en
 date: "2026-11-23"
-last_modified_at: "2026-12-22"
+last_modified_at: "2026-12-28"
 license: CC BY-SA 4.0
 affiliation: Institut Mariani / C.O.R.S.I.C.A., 1 cours Paoli, F-20250 Corte, Corsica
 update_policy: UP-DEFAULT-REVIEWED
@@ -132,6 +145,15 @@ General dependency installation, selective documentary updates and
 recovery after missing startup observation are not yet qualified. The
 existing independently authorized owner restart remains available for
 recovery after source and dependency qualification.
+
+A development-only Inox npm update may also converge when both published
+manifest and lock differ only in the development graph (including the
+legacy v2 dependency tree). The installed graph must already match the
+new lock; npm inventory including dev dependencies and the existing
+experimental runtime tests must pass. This is positive preparation,
+not an exemption or an automatic dependency installation. Changes to
+runtime dependencies or other manifest fields remain subject to their
+own preparation contract.
 
 The legacy job remains available until the owner migration. Do not
 switch MCP before the controller and the actual ONA worker are updated

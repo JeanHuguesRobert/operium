@@ -318,8 +318,36 @@ export function inoxNativeTestAdditionsOnlyManifestChange(before,after){
   return added>0&&isDeepStrictEqual(a,b);
  }catch{return false;}
 }
+// A development-only npm delta is eligible for positive qualification of
+// the already installed graph. Preserve manifest and non-dev lock semantics.
+export function npmDevelopmentOnlyChange(beforeManifest,afterManifest,beforeLock,afterLock){
+ try{
+  const a=JSON.parse(beforeManifest),b=JSON.parse(afterManifest);
+  const x=JSON.parse(beforeLock),y=JSON.parse(afterLock);
+  if(![a,b].every(v=>v&&v.devDependencies&&typeof v.devDependencies==='object'&&!Array.isArray(v.devDependencies))||
+    isDeepStrictEqual(a.devDependencies,b.devDependencies))return false;
+  for(const [m,l] of [[a,x],[b,y]]){
+   if(!l?.packages?.['']||!isDeepStrictEqual(m.devDependencies,l.packages[''].devDependencies))return false;
+   delete m.devDependencies;
+   delete l.packages[''].devDependencies;
+   for(const [key,value] of Object.entries(l.packages)){
+    if(key&&value?.dev===true)delete l.packages[key];
+   }
+   // npm lockfile v2 also carries a legacy dependency tree. Preserve
+   // every non-development entry and its remaining nested dependencies.
+   const prune=tree=>{
+    for(const [key,value] of Object.entries(tree)){
+     if(value?.dev===true)delete tree[key];
+     else if(value?.dependencies)prune(value.dependencies);
+    }
+   };
+   if(l.lockfileVersion===2&&l.dependencies)prune(l.dependencies);
+  }
+  return isDeepStrictEqual(a,b)&&isDeepStrictEqual(x,y);
+ }catch{return false;}
+}
 const inoxExperimentalRoots=Object.freeze(['experiments/javascript-inox','tools/inox-image','package-lock.json']);
-export function livingPreparationKind(name,paths,{copCoreTestOnly=false,cogentiaRoutingTestOnly=false,inoxHistoricalBuildOnly=false}={}){
+export function livingPreparationKind(name,paths,{copCoreTestOnly=false,cogentiaRoutingTestOnly=false,inoxHistoricalBuildOnly=false,inoxDevelopmentOnly=false}={}){
  // The public standalone console has its own npm graph and static
  // build. Neither MCP, Consent nor ONA loads these two manifests.
  // Its dependency preparation belongs to the console, not this worker.
@@ -336,6 +364,8 @@ export function livingPreparationKind(name,paths,{copCoreTestOnly=false,cogentia
    p==='package.json'||p==='scripts/build-instrumentation.mjs'))return 'inox_experimental_prepared';
  // A root lock-only update may be qualified against an already prepared
  // canonical installation. This is not permission to install packages.
+ if(name==='Inox'&&inoxDevelopmentOnly&&paths.length===2&&
+   paths.includes('package.json')&&paths.includes('package-lock.json'))return 'inox_dev_prepared';
  if(name==='cogentia'&&required.every(p=>p==='pnpm-lock.yaml'))return 'pnpm_prepared';
  return name==='inseme'&&required.every(p=>
   /^packages\/cop-core\/(?:src|bin|test)\//.test(p)&&
@@ -400,7 +430,7 @@ export function verifyPreparedNpmLock(manifest,source,installed,versionAt){
  }
  return Object.keys(a).length;
 }
-function qualifyInstalledNpm(root){
+function qualifyInstalledNpm(root,{includeDev=false}={}){
  const paths=['package.json','package-lock.json','node_modules/.package-lock.json'].map(f=>path.join(root,f));
  const observe=()=>paths.map(p=>{if(realpathSync(p)!==p||!lstatSync(p).isFile())throw Error('npm_unexpected_lock_path');return readFileSync(p,'utf8');});
  const before=observe();const packages=verifyPreparedNpmLock(...before.map(JSON.parse),name=>{
@@ -408,7 +438,7 @@ function qualifyInstalledNpm(root){
   if(realpathSync(p)!==p||!lstatSync(p).isFile())throw Error('npm_unexpected_package_path');
   return JSON.parse(readFileSync(p,'utf8')).version;
  });
- const tree=JSON.parse(run('npm',['ls','--all','--omit=dev','--json'],{cwd:root,timeout:30000}));
+ const tree=JSON.parse(run('npm',['ls','--all',includeDev?'--include=dev':'--omit=dev','--json'],{cwd:root,timeout:30000}));
  if(tree.error||tree.problems?.length||!isDeepStrictEqual(before,observe()))throw Error('npm_installation_not_qualified');
  return packages;
 }
@@ -518,7 +548,7 @@ export function reconcileLivingMcp(a,key='mcp',{recoverUnknownStartup=false,requ
   a.needsPreparation(name,from,to)?'unsupported':'none';
  const need=plan.changed.filter(name=>{
   const kind=preparation(name,h.source_at_startup[name].revision,desired[name]);
-  return kind==='unsupported'||(['pnpm_prepared','inox_experimental_prepared'].includes(kind)&&plan.sync.includes(name));
+  return kind==='unsupported'||(['pnpm_prepared','inox_experimental_prepared','inox_dev_prepared'].includes(kind)&&plan.sync.includes(name));
  });
  if(need.length)return finish('dependency_preparation_required',false,{blocked:need});
  for(const name of plan.sync){
@@ -574,7 +604,11 @@ export function preparationForRevision(name,from,to,consumer){
   const after=projectGitResourceSurface(repos,name,to,inoxExperimentalRoots);
   inoxHistoricalBuildOnly=compareGitResourceSurfaces(before,after).sameResources;
  }
- return livingPreparationKind(name,paths,{copCoreTestOnly,cogentiaRoutingTestOnly,inoxHistoricalBuildOnly});
+ const inoxDevelopmentOnly=name==='Inox'&&['mcp','consent','ona'].includes(consumer)&&
+   paths.length===2&&paths.includes('package.json')&&paths.includes('package-lock.json')&&
+   npmDevelopmentOnlyChange(...['package.json','package-lock.json'].flatMap(file=>
+     [from,to].map(rev=>run('git',['-C',repo,'show',rev+':'+file]))));
+ return livingPreparationKind(name,paths,{copCoreTestOnly,cogentiaRoutingTestOnly,inoxHistoricalBuildOnly,inoxDevelopmentOnly});
 }
 async function livingAdapters(target=livingTargets.mcp){
  const {observeMcpSources}=await import(pathToFileURL(path.join(canonicalMcp,'scripts/lib/mcp-source-observation.js')).href);
@@ -595,7 +629,7 @@ async function livingAdapters(target=livingTargets.mcp){
   prepare:(name,expected,kind)=>{
    if(name==='cogentia'&&kind==='pnpm_prepared')
     return prepareInstalledPnpm(expected,observe,livingDesired);
-   if(name==='Inox'&&kind==='inox_experimental_prepared'&&['mcp','consent','ona'].includes(consumer)){
+   if(name==='Inox'&&['inox_experimental_prepared','inox_dev_prepared'].includes(kind)&&['mcp','consent','ona'].includes(consumer)){
     const check=()=>{
      const state=observe().Inox;
      if(state?.revision!==expected||state.branch!==livingBranches.Inox||
@@ -607,7 +641,7 @@ async function livingAdapters(target=livingTargets.mcp){
     const before=resources();
     if(!before.matchesCommittedResources||!before.headMatchesRevision)
      throw Error('inox_experimental_resources_not_qualified');
-    const packages=qualifyInstalledNpm(path.join(repos,name));
+    const packages=qualifyInstalledNpm(path.join(repos,name),{includeDev:kind==='inox_dev_prepared'});
     // Exercise the experimental runtime, not the historical npm build.
     run(process.execPath,['--test','experiments/javascript-inox/graph-chain.test.mjs',
       'tools/inox-image/test.mjs'],{cwd:path.join(repos,name),timeout:30000});
