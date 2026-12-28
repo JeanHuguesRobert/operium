@@ -121,6 +121,33 @@ def remote_main(repo):
     return rev
 
 
+def dependency_manifest(text):
+    """Test-only script edits do not change the installed dependency closure.
+
+    Keep all other manifest fields (including lifecycle scripts) significant.
+    Lockfile and workspace/install configuration are checked independently.
+    """
+    value = json.loads(text)
+    if "scripts" in value:
+        value["scripts"] = {key: command for key, command in value["scripts"].items()
+                            if key != "test" and not key.startswith("test:")}
+    return value
+
+
+def verify_factory_dependencies(factory, pin):
+    git(factory, "cat-file", "-e", pin + "^{commit}")
+    expected = dependency_manifest(git(factory, "show", pin + ":package.json"))
+    committed = dependency_manifest(git(factory, "show", "HEAD:package.json"))
+    working = dependency_manifest((factory / "package.json").read_text())
+    if expected != committed or expected != working:
+        raise ValueError("factory_dependency_manifest_mismatch")
+    paths = ("pnpm-lock.yaml", "pnpm-workspace.yaml", ".npmrc")
+    git(factory, "diff", "--quiet", pin, "HEAD", "--", *paths)
+    git(factory, "diff", "--quiet", "HEAD", "--", *paths)
+    if not (factory / "node_modules").is_dir():
+        raise ValueError("factory_dependencies_unavailable")
+
+
 def cleanup_inputs(stage, repos):
     # The lock owns exactly these disposable build-input worktrees, never the
     # canonical checkouts. Recover interrupted materialization before retry.
@@ -239,11 +266,7 @@ def reconcile(root=ROOT, repos_root=REPOS):
             shutil.rmtree(dest)
         # Dependency installation remains the existing Factory responsibility.
         # Never borrow a different lockfile closure or install from this job.
-        git(factory, "cat-file", "-e", pin + "^{commit}")
-        git(factory, "diff", "--quiet", pin, "HEAD", "--", "package.json", "pnpm-lock.yaml")
-        git(factory, "diff", "--quiet", "HEAD", "--", "package.json", "pnpm-lock.yaml")
-        if not (factory / "node_modules").is_dir():
-            raise ValueError("factory_dependencies_unavailable")
+        verify_factory_dependencies(factory, pin)
         cache = root / "cache"
         stage.mkdir(mode=0o700)
         started = time.monotonic()

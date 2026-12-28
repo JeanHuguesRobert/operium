@@ -11,6 +11,14 @@ m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
 
 class Recovery(unittest.TestCase):
+    def test_test_script_only_drift_does_not_change_dependencies(self):
+        original = {"dependencies": {"x": "1"}, "scripts": {"test:query-cache": "old", "postinstall": "setup"}}
+        changed = {**original, "scripts": {**original["scripts"], "test:query-cache": "new", "test:extra": "extra"}}
+        signature = lambda data: m.dependency_manifest(json.dumps(data))
+        self.assertEqual(signature(original), signature(changed))
+        self.assertNotEqual(signature(original), signature({**changed, "dependencies": {"x": "2"}}))
+        self.assertNotEqual(signature(original), signature({**changed, "scripts": {**changed["scripts"], "postinstall": "changed"}}))
+
     def test_receipt_and_tree_integrity(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
