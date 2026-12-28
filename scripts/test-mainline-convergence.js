@@ -535,3 +535,20 @@ test('Consent uses the same positive qualification before restarting for an inde
   if(valid)assert.ok(f.calls.indexOf('prepare')<f.calls.indexOf('preflight'));
  }
 });
+
+test('Consent explicitly recovers incomplete historical startup with current baseline qualification',()=>{
+ const f=livingFixture({already:true}),h=f.adapter.health;
+ f.adapter.health=()=>{
+  const current=h().source_at_startup;
+  if(!f.calls.includes('restart'))current.Inox=null;
+  return {ok:true,service:'cogentia-jhn-consent',source_at_startup:current};
+ };
+ f.adapter.qualifyBaseline=revisions=>{f.calls.push('baseline');return {ok:true,kind:'current_baseline',revisions};};
+ assert.equal(reconcileLivingMcp(f.adapter,'consent').state,'startup_observation_required');
+ assert.deepEqual(f.calls,[]);
+ const r=reconcileLivingMcp(f.adapter,'consent',{recoverUnknownStartup:true});
+ assert.equal(r.ok,true);assert.equal(r.previous_startup,'unknown');
+ assert.equal(r.active,b);assert.deepEqual(f.calls,['baseline','preflight','restart']);
+ assert.equal(reconcileLivingMcp(f.adapter,'consent',{recoverUnknownStartup:true}).state,'current');
+ assert.deepEqual(f.calls,['baseline','preflight','restart']);
+});

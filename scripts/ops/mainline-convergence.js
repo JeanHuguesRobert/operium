@@ -499,7 +499,7 @@ export function reconcileLivingMcp(a,key='mcp',{recoverUnknownStartup=false,requ
   // Deliberate one-shot recovery, not an unattended restart loop. The
   // previous process remains historically unknown. No source sync or
   // unqualified dependency changes are performed in this recovery mode.
-  if(!recoverUnknownStartup||key!=='mcp'||typeof a.qualifyBaseline!=='function')
+  if(!recoverUnknownStartup||!['mcp','consent'].includes(key)||typeof a.qualifyBaseline!=='function')
    return finish('startup_observation_required',false);
   if(plan.sync.length||!target.healthy(h))return finish('startup_recovery_source_not_ready',false);
   try{
@@ -676,12 +676,12 @@ function reconcileMcpLocked(){
 }
 // Explicit recovery for Consent when already-prepared shared dependencies
 // make historical deltas obsolete. Never invoked by the unattended scheduler.
-export async function reconcileConsentBaseline(){
+export async function reconcileConsentBaseline({recoverUnknownStartup=false}={}){
  const target=livingTargets.consent;
  if(inspectLivingUnit(target).WorkingDirectory!==target.root)
   return {ok:false,state:'baseline_requalification_requires_canonical_unit'};
  const adapter=await livingAdapters(target);
- return withReleaseLifecycleLock(()=>reconcileLivingMcp(adapter,'consent',{requalifyInstalledBaseline:true}));
+ return withReleaseLifecycleLock(()=>reconcileLivingMcp(adapter,'consent',recoverUnknownStartup?{recoverUnknownStartup:true}:{requalifyInstalledBaseline:true}));
 }
 // Independent CLI caller only: do not restart the currently executing ONA
 // scheduler from inside its own job. Both services share lifecycle exclusion.
@@ -827,6 +827,9 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  const args=process.argv.slice(2);
  if(args[0]==='--deploy-ona'&&(args.length===1||(args.length===2&&args[1]==='--qualify-current-baseline'))){
   try{const r=await reconcileOna({requalifyInstalledBaseline:args.length===2});console.log(JSON.stringify(r));process.exitCode=r.ok?0:1;}
+  catch(e){console.error(JSON.stringify({ok:false,error:String(e.message).split('\n')[0]}));process.exitCode=1;}
+ }else if(args.length===1&&args[0]==='--recover-living-consent'){
+  try{const r=await reconcileConsentBaseline({recoverUnknownStartup:true});console.log(JSON.stringify(r));process.exitCode=r.ok?0:1;}
   catch(e){console.error(JSON.stringify({ok:false,error:String(e.message).split('\n')[0]}));process.exitCode=1;}
  }else if(args.length===1&&args[0]==='--qualify-consent-baseline'){
   try{const r=await reconcileConsentBaseline();console.log(JSON.stringify(r));process.exitCode=r.ok?0:1;}
