@@ -112,6 +112,9 @@ def main():
     if os.geteuid()!=0:raise ValueError('owner_sudo_required')
     run('install','-d','-m','0755','-o','root','-g','root',str(ENROLL),str(LOGS))
     run('install','-d','-m','2750','-o','caddy','-g','ubuntu',str(LOGS/args.book))
+    logfile=LOGS/args.book/'access.jsonl'
+    if not logfile.exists():
+        run('install','-m','0644','-o','caddy','-g','ubuntu','/dev/null',str(logfile))
     old_shared=shared.read_bytes() if shared.exists() else None
     old_common=common.read_bytes() if common.exists() else None
     old_record=record.read_bytes() if record.exists() else None
