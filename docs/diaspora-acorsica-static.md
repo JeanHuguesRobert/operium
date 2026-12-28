@@ -21,7 +21,7 @@ This publication is the working static projection. It is not a frozen edition. F
 
 ## Placement a cold handler needs
 
-The pattern copied is Suicide Corse and Rise & Fall: DNS-only CNAME to `fracta.fractavolta.com`, TLS on Fracta, HTTP files on Fracta2. `oleole.acorsica.org` points at Netlify and is a different placement.
+The pattern copied is Suicide Corse and Rise & Fall: DNS-only CNAME to `fracta.fractavolta.com`, TLS on Fracta, HTTP files on Fracta2. Olé Olé now follows the same Fracta2 publication family after its 2026-12-28 migration.
 
 - Fracta site block: `diaspora.acorsica.org` in `/etc/caddy/Caddyfile`, reverse proxy to `http://100.84.109.87:80`. Backup: `/etc/caddy/Caddyfile.bak.diaspora-20261001`.
 - Fracta2 site file: `/etc/caddy/Caddyfile.d/diaspora.caddy`, imported by `/etc/caddy/Caddyfile`. Root: `/srv/www/diaspora/current`. `/` redirects to `/web/index.html`.

@@ -60,11 +60,7 @@ oleole  300  IN  CNAME  jhn-baronsmariani-org.netlify.app.
 
 The `oleole.acorsica.org` alias is already assigned to the JHN Netlify site.
 
-The same site also has `oleole.baronsmariani.org` as a Netlify alias. An
-earlier placement of the `oleole` CNAME in the `baronsmariani.org` zone was
-initially treated as a domain-placement mistake. It is now an intentional
-second public alias, not an incident: the two aliases serve complementary
-public and institutional naming roles.
+The historical Netlify site also had `oleole.baronsmariani.org` as an alias. This observation is retained only as historical provenance; it is not the current production routing.
 
 ## Historical Netlify health
 
