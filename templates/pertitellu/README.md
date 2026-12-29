@@ -34,9 +34,8 @@ Le service écoute en boucle locale, port 8893, et exige le Host exact.
 
 L'adaptateur fournit `/api/instance` et un health qui distingue
 `identity_ready` de `backend_ready` (false tant que les fonctions civiques
-ne sont pas raccordées). Le template systemd a été corrigé mais n'est
-pas encore installé ; les instructions de preview Fracta ci-dessous
-sont historiques. Source et qualification : [Inseme #59](https://github.com/JeanHuguesRobert/inseme/issues/59).
+ne sont pas raccordées). Le service systemd est installé depuis le 29 décembre ; les instructions de
+preview Fracta ci-dessous sont historiques. Source et qualification : [Inseme #59](https://github.com/JeanHuguesRobert/inseme/issues/59).
 
 
 ## Civic edge integration — 29 December 2026 (Operium #93)
@@ -44,8 +43,7 @@ sont historiques. Source et qualification : [Inseme #59](https://github.com/Jean
 The national DNS-only CNAME `lepp.baronsmariani.org` to
 `fracta.fractavolta.com` has been created and verified through Cloudflare
 (provider read-back plus both authoritative and two independent public
-resolvers). It is distinct from the existing Corte hostname. TLS is not
-yet available for the national host.
+resolvers). It is distinct from the existing Corte hostname. Trusted HTTPS is now verified on both hosts.
 
 The exact two HTTP and HTTPS vhosts are now defined in
 `Caddyfile.civic-http.fragment` and `Caddyfile.civic-https.fragment`. The
@@ -61,19 +59,25 @@ The updated landing is generated from the Inseme source (commit ad9fda0
 and its successors) with `build-pertitellu-preview.js --documentary-only`.
 An isolated real Caddy/Node/registry/Git integration test passed 20 HTTP
 checks, and the complete live Caddy import graph adapted successfully with
-the two candidate fragments. No live Caddy reload or systemd installation
-has yet been performed.
+the two candidate fragments. The Principal installed the service and reloaded Caddy on 29 December 2026.
+Independent public verification passed on both hosts; the deployed edge
+fragments match the versioned templates byte for byte. The service is
+active and enabled, with zero observed restarts. The active landing SHA-256
+is `0130034cb81857a4c8645eb4ea3531ef6572c88af3479b9d7036ef07b7e912b2`.
+The Principal reported source `6589fd5fe1027738e351dba3c3709f76005ab239`
+at activation; the checkout matched at independent observation.
 
-Initial installation remains a node-owner operation: the existing protected
+Historical initial installation used a node-owner operation: the existing protected
 service-deploy broker has no descriptor for this service, and the normal
-agent executor cannot write the systemd or Caddy directories. Use the
+agent executor cannot write the systemd or Caddy directories. The Principal executed the
 prepared `owner-activate-civic-preview.sh` batch, with the candidate directory
 and verified manifest SHA-256 recorded in #93, rather than a new privilege
 channel. It validates the current edge, starts the fixed unprivileged unit,
 checks both identity bindings and Wiki isolation, installs only the two
 civic fragments and generated landing, reloads Caddy, and tests public TLS,
 Wiki and neighboring vhosts. The exact owner invocation and verification
-receipt belong in #93. Subsequent code convergence must use the existing
+receipt are recorded in #93. Do not rerun the initial activation batch
+for ordinary mainline changes. Subsequent code convergence must use the existing
 ONA / Operium #87 path; no parallel scheduler is introduced.
 
 ### Historical Fracta preview documentation

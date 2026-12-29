@@ -119,9 +119,16 @@ is confirmed.
 
 #### pertitellu-baronsmariani-org
 
-Publication was prepared for the Corte instance. The last inventory
-probe returned a TLS error. See the [deployment checkpoint and tracking
-issue](living-books-deployment.md#2026-12-12--u-pertitellu-documentary-bootstrap-inseme-59).
+Public HTTPS, exact Corte identity, documentary landing and read-only Wiki
+verified on 2026-12-29 after owner activation. The public-web inventory now
+checks the landing, Wiki, health and identity. See [Operium #93](https://github.com/JeanHuguesRobert/operium/issues/93).
+
+#### lepp-baronsmariani-org
+
+Public DNS, HTTPS, national landing and distinct national identity verified
+on 2026-12-29. No Corte Wiki is served on this host. The public-web inventory
+checks landing, health and exact identity. Civic writes are not yet qualified.
+See [Operium #93](https://github.com/JeanHuguesRobert/operium/issues/93).
 
 #### autonomia-baronsmariani-org
 

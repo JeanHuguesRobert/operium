@@ -161,10 +161,51 @@
     "https://corpus.fractavolta.com/search?q=Potentics": {
       "status": 200,
       "contains": "Recherche dans le Corpus"
+    },
+    "https://pertitellu.baronsmariani.org/": {
+      "status": 200,
+      "contains": "href=\"/wiki\""
+    },
+    "https://pertitellu.baronsmariani.org/wiki": {
+      "status": 200,
+      "contains": "Wiki de Corte"
+    },
+    "https://pertitellu.baronsmariani.org/api/instance": {
+      "status": 200,
+      "json_equals": {
+        "instanceId": "00000000-0000-0000-0000-000000000010",
+        "subdomain": "pertitellu-corte"
+      }
+    },
+    "https://pertitellu.baronsmariani.org/health": {
+      "status": 200,
+      "json_equals": {
+        "ok": true,
+        "identity_ready": true,
+        "service": "pertitellu-corte"
+      }
+    },
+    "https://lepp.baronsmariani.org/": {
+      "status": 200,
+      "contains": "Instance nationale"
+    },
+    "https://lepp.baronsmariani.org/api/instance": {
+      "status": 200,
+      "json_equals": {
+        "instanceId": "56cc64dd-56a9-452d-8bac-d0fdd8b179e7",
+        "subdomain": "lepp-national"
+      }
+    },
+    "https://lepp.baronsmariani.org/health": {
+      "status": 200,
+      "json_equals": {
+        "ok": true,
+        "identity_ready": true,
+        "service": "lepp-national"
+      }
     }
   },
   "pending": {
-    "pertitellu.baronsmariani.org": "prepared",
     "autonomia.baronsmariani.org": "publication unconfirmed",
     "rossignol.baronsmariani.org": "publication unconfirmed",
     "rialzu.acorsica.org": "publication unconfirmed"
@@ -180,6 +221,7 @@
     "rialzu.acorsica.org": "https://github.com/JeanHuguesRobert/operium/blob/main/docs/dns-provider-portability.md#rialzu-acorsica-org",
     "cogentia.fractavolta.com": "https://github.com/JeanHuguesRobert/operium/blob/main/docs/dns-provider-portability.md#cogentia-fractavolta-com",
     "cop.fractavolta.com": "https://github.com/JeanHuguesRobert/operium/blob/main/docs/dns-provider-portability.md#cop-fractavolta-com",
-    "corpus.fractavolta.com": "https://github.com/JeanHuguesRobert/operium/issues/92"
+    "corpus.fractavolta.com": "https://github.com/JeanHuguesRobert/operium/issues/92",
+    "lepp.baronsmariani.org": "https://github.com/JeanHuguesRobert/operium/issues/93"
   }
 }

@@ -50,10 +50,10 @@
           "host": "lepp.baronsmariani.org",
           "project": "Le Petit Parti — distinct national instance lepp-national",
           "use": "public web",
-          "status": "dns_verified_https_pending",
+          "status": "dns_https_verified",
           "observed_at": "2026-12-29",
           "owner_packet": "https://github.com/JeanHuguesRobert/inseme/issues/59",
-          "notes": "Cloudflare DNS-only CNAME to fracta.fractavolta.com, automatic TTL; authenticated creation and read-back, both authoritative nameservers and public resolvers 1.1.1.1 and 8.8.8.8 confirmed. HTTPS TLS negotiation still fails, edge activation belongs to Operium #93. Trace hct_070cc1d2-a272-432b-9015-5565bc43483b. No mail alias implied."
+          "notes": "Cloudflare DNS-only CNAME to fracta.fractavolta.com, automatic TTL; authenticated creation and read-back, both authoritative nameservers and public resolvers 1.1.1.1 and 8.8.8.8 confirmed. HTTPS and exact national identity verified after owner activation on 2026-12-29 (Operium #93); national landing/identity only, no national civic write backend. Trace hct_070cc1d2-a272-432b-9015-5565bc43483b. No mail alias implied."
         }
       ]
     },
@@ -114,7 +114,7 @@
         "lepp.fr"
       ],
       "observed_at": "2026-10-07",
-      "notes": "DNS authoritative on Cloudflare and Cloudflare Email Routing fully validated (25 explicit aliases, catch-all disabled, external Yahoo -> jhr@lepp.fr delivery confirmed). Registrar remains Gandi because Cloudflare Registrar transfer-check returned transferable=false with reason extension_not_supported for .fr on 2026-10-07. Historical snapshot only. On 2026-11-13, public .fr delegation absent / Gandi clientHold, but no recovery requested. Replacement national web host DNS verified 2026-12-29; HTTPS activation tracked by Operium #93. Mail forwarding under replacement is not implied.",
+      "notes": "DNS authoritative on Cloudflare and Cloudflare Email Routing fully validated (25 explicit aliases, catch-all disabled, external Yahoo -> jhr@lepp.fr delivery confirmed). Registrar remains Gandi because Cloudflare Registrar transfer-check returned transferable=false with reason extension_not_supported for .fr on 2026-10-07. Historical snapshot only. On 2026-11-13, public .fr delegation absent / Gandi clientHold, but no recovery requested. Replacement national web host DNS and HTTPS verified 2026-12-29 (Operium #93). Mail forwarding under replacement is not implied.",
       "registrar_transfer_state": "blocked-provider-tld",
       "registrar_transfer_reason": "extension_not_supported",
       "retired_at": "2026-11-13",
