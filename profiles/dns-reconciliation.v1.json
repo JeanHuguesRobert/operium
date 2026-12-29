@@ -3,7 +3,7 @@
   "observed_at": "2026-11-13",
   "source": {
     "kind": "incremental-reconciliation-and-principal-decision",
-    "reference": "Operium #37 and Inseme #59; 2026-11-13 abandonment of lepp.fr; provider-side 2026-11-13 checkpoint; 2026-11-19 public authoritative DNS recheck and requested, unprovisioned 3code alias; 2026-12-17 fractavolta.com public delegation and MX recheck"
+    "reference": "Operium #37 and Inseme #59; 2026-11-13 abandonment of lepp.fr; provider-side 2026-11-13 checkpoint; 2026-11-19 public authoritative DNS recheck and requested, unprovisioned 3code alias; 2026-12-17 fractavolta.com public delegation and MX recheck; 2026-12-29 exact LePP national CNAME verified"
   },
   "domains": [
     {
@@ -48,12 +48,12 @@
       "planned_subdomains": [
         {
           "host": "lepp.baronsmariani.org",
-          "project": "LePP / U Pertitellu — instance pertitellu-corte (distinct from Capable)",
+          "project": "Le Petit Parti — distinct national instance lepp-national",
           "use": "public web",
-          "status": "not_publicly_resolving",
-          "observed_at": "2026-11-13",
+          "status": "dns_verified_https_pending",
+          "observed_at": "2026-12-29",
           "owner_packet": "https://github.com/JeanHuguesRobert/inseme/issues/59",
-          "notes": "Declared target by Principal. No public A/CNAME answer or HTTPS on 2026-11-13; DNS/TLS/application publication not yet performed. Does not imply mail aliases under this subdomain."
+          "notes": "Cloudflare DNS-only CNAME to fracta.fractavolta.com, automatic TTL; authenticated creation and read-back, both authoritative nameservers and public resolvers 1.1.1.1 and 8.8.8.8 confirmed. HTTPS TLS negotiation still fails, edge activation belongs to Operium #93. Trace hct_070cc1d2-a272-432b-9015-5565bc43483b. No mail alias implied."
         }
       ]
     },
@@ -114,7 +114,7 @@
         "lepp.fr"
       ],
       "observed_at": "2026-10-07",
-      "notes": "DNS authoritative on Cloudflare and Cloudflare Email Routing fully validated (25 explicit aliases, catch-all disabled, external Yahoo -> jhr@lepp.fr delivery confirmed). Registrar remains Gandi because Cloudflare Registrar transfer-check returned transferable=false with reason extension_not_supported for .fr on 2026-10-07. Historical snapshot only. On 2026-11-13, public .fr delegation absent / Gandi clientHold, but no recovery requested. Replacement web host is not yet configured or live; mail forwarding under replacement is not implied.",
+      "notes": "DNS authoritative on Cloudflare and Cloudflare Email Routing fully validated (25 explicit aliases, catch-all disabled, external Yahoo -> jhr@lepp.fr delivery confirmed). Registrar remains Gandi because Cloudflare Registrar transfer-check returned transferable=false with reason extension_not_supported for .fr on 2026-10-07. Historical snapshot only. On 2026-11-13, public .fr delegation absent / Gandi clientHold, but no recovery requested. Replacement national web host DNS verified 2026-12-29; HTTPS activation tracked by Operium #93. Mail forwarding under replacement is not implied.",
       "registrar_transfer_state": "blocked-provider-tld",
       "registrar_transfer_reason": "extension_not_supported",
       "retired_at": "2026-11-13",

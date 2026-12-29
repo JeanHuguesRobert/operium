@@ -1,0 +1,6 @@
+http://pertitellu.baronsmariani.org {
+	redir https://pertitellu.baronsmariani.org{uri} 308
+}
+http://lepp.baronsmariani.org {
+	redir https://lepp.baronsmariani.org{uri} 308
+}

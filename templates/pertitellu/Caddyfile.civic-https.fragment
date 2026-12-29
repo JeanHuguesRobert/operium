@@ -1,0 +1,39 @@
+# Operium #93, Inseme #59/#32: one loopback service, two exact host identities.
+(civic_preview_read) {
+	@civic_read path /health /api/health /api/instance /api/pertitellu/health /wiki /wiki/*
+	handle @civic_read {
+		reverse_proxy 127.0.0.1:8893
+	}
+	@api path /api/*
+	handle @api {
+		respond "Civic API not yet available" 503
+	}
+	@assets path /assets/* /images/* /favicon* /robots.txt
+	handle @assets {
+		respond "Not published" 404
+	}
+}
+
+https://pertitellu.baronsmariani.org {
+	root * /srv/www/pertitellu/current
+	encode zstd gzip
+	header X-Robots-Tag "noindex, nofollow"
+	import civic_preview_read
+	handle {
+		rewrite * /en-preparation.html
+		file_server
+	}
+}
+
+https://lepp.baronsmariani.org {
+	encode zstd gzip
+	header X-Robots-Tag "noindex, nofollow"
+	import civic_preview_read
+	handle / {
+		header Content-Type "text/html; charset=utf-8"
+		respond `<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Le Petit Parti — Instance nationale</title><link rel="canonical" href="https://lepp.baronsmariani.org/"><main><h1>Le Petit Parti</h1><p>Instance nationale d’Inseme. Ouverture progressive.</p><p><a href="/api/instance">Identité de l’instance</a> · <a href="/health">État du service</a></p><p>Les fonctions civiques nationales ne sont pas encore ouvertes. <a href="https://pertitellu.baronsmariani.org/">U Pertitellu à Corte</a> est une instance distincte.</p></main></html>` 200
+	}
+	handle {
+		respond "Not found" 404
+	}
+}
