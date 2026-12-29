@@ -953,9 +953,8 @@ async function workerResult(){
    return {ok:detail.ok,exitCode:detail.ok?0:1,error:detail.ok?null:detail.error||'convergence_failed',detail};
   }catch(e){return convergenceException(e);}
 }
-export async function runScheduledHeartbeat({args=[]}={}){
-  if(args.length&&!(args.length===1&&args[0]==='--civic'))return {ok:false,exitCode:1,error:'unsupported_convergence_arguments'};
-  try{const {stdout}=await promisify(execFile)(process.execPath,[fileURLToPath(import.meta.url),...args],{env:workerEnv(),timeout:420000,maxBuffer:1024*1024});return JSON.parse(stdout);}
+export async function runScheduledHeartbeat(){
+  try{const {stdout}=await promisify(execFile)(process.execPath,[fileURLToPath(import.meta.url)],{env:workerEnv(),timeout:420000,maxBuffer:1024*1024});return JSON.parse(stdout);}
   catch(e){try{return JSON.parse(String(e.stdout||''));}catch{return {ok:false,exitCode:1,error:'convergence_worker_interrupted'};}}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
