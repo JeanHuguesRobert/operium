@@ -16,6 +16,7 @@ class Recovery(unittest.TestCase):
         changed = {**original, "scripts": {**original["scripts"], "test:query-cache": "new", "test:extra": "extra"}}
         signature = lambda data: m.dependency_manifest(json.dumps(data))
         self.assertEqual(signature(original), signature(changed))
+        self.assertEqual(signature(original), signature({**changed, "scripts": {**changed["scripts"], "reality:git-write": "node smoke.js"}}))
         self.assertNotEqual(signature(original), signature({**changed, "dependencies": {"x": "2"}}))
         self.assertNotEqual(signature(original), signature({**changed, "scripts": {**changed["scripts"], "postinstall": "changed"}}))
 

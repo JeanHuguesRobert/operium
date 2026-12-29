@@ -130,7 +130,7 @@ def dependency_manifest(text):
     value = json.loads(text)
     if "scripts" in value:
         value["scripts"] = {key: command for key, command in value["scripts"].items()
-                            if key != "test" and not key.startswith("test:")}
+                            if key != "test" and not key.startswith(("test:", "reality:"))}
     return value
 
 
