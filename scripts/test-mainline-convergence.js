@@ -608,3 +608,22 @@ test('installed npm development-only delta requires positive preparation, never 
   assert.equal(r.ok,valid);assert.equal(f.calls.includes('restart'),valid);
  }
 });
+
+
+test('a newly named direct Operium test script leaves dependency preparation unchanged',async()=>{
+ const {operiumNativeTestAdditionsOnlyManifestChange,livingPreparationKind}=await import('./ops/mainline-convergence.js');
+ const m={type:'module',dependencies:{x:'1'},scripts:{start:'node server.js',test:'node --test'}};
+ const a={...m,scripts:{...m.scripts,'test:capability-episode-memory':'node --test scripts/test-capability-episode-memory.js'}};
+ const check=x=>operiumNativeTestAdditionsOnlyManifestChange(JSON.stringify(m),JSON.stringify(x));
+ assert.equal(check(a),true);
+ for(const x of [{...a,dependencies:{x:'2'}},{...a,scripts:{...a.scripts,start:'other'}},
+  {...a,scripts:{...a.scripts,postinstall:'node script.js'}},
+  {...a,scripts:{...a.scripts,'test:capability-episode-memory':'node --test scripts/test-other.js'}},
+  {...a,scripts:{...a.scripts,'test:capability-episode-memory':'node --test scripts/test-capability-episode-memory.js && other'}}])
+  assert.equal(check(x),false);
+ const p=['package.json','lib/node-agent/capability-episode-memory.js','scripts/test-capability-episode-memory.js'];
+ assert.equal(livingPreparationKind('operium',p),'unsupported');
+ assert.equal(livingPreparationKind('operium',p,{operiumTestOnly:true}),'none');
+ assert.equal(livingPreparationKind('operium',[...p,'package-lock.json'],{operiumTestOnly:true}),'unsupported');
+ assert.equal(livingPreparationKind('cogentia',p,{operiumTestOnly:true}),'unsupported');
+});

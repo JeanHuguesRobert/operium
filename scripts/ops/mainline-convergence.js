@@ -304,7 +304,7 @@ export function inoxHistoricalBuildOnlyManifestChange(before,after){
 // A newly declared direct test entrypoint is not a dependency change.
 // This is eligibility for positive resource qualification, not permission
 // to run arbitrary commands or an exemption for all test:* script changes.
-export function inoxNativeTestAdditionsOnlyManifestChange(before,after){
+function directTestAdditionsOnlyManifestChange(before,after,validCommand){
  try{
   const a=JSON.parse(before),b=JSON.parse(after);
   if(![a,b].every(v=>v&&v.scripts&&typeof v.scripts==='object'&&!Array.isArray(v.scripts)))return false;
@@ -312,11 +312,22 @@ export function inoxNativeTestAdditionsOnlyManifestChange(before,after){
   for(const [key,command] of Object.entries(b.scripts)){
    if(Object.hasOwn(a.scripts,key))continue;
    if(!/^test:[a-z0-9]+(?:-[a-z0-9]+)*$/.test(key)||
-      typeof command!=='string'||!/^node scripts\/test-[a-z0-9]+(?:-[a-z0-9]+)*\.js$/.test(command))return false;
+      typeof command!=='string'||!validCommand(key,command))return false;
    delete b.scripts[key];added++;
   }
   return added>0&&isDeepStrictEqual(a,b);
  }catch{return false;}
+}
+export function inoxNativeTestAdditionsOnlyManifestChange(before,after){
+ return directTestAdditionsOnlyManifestChange(before,after,(_key,command)=>
+  /^node scripts\/test-[a-z0-9]+(?:-[a-z0-9]+)*\.js$/.test(command));
+}
+// A new direct, named Operium node:test entrypoint does not alter the
+// installed dependency graph. Existing scripts and every other field
+// still match exactly; package locks remain independent inputs.
+export function operiumNativeTestAdditionsOnlyManifestChange(before,after){
+ return directTestAdditionsOnlyManifestChange(before,after,(key,command)=>
+   command==='node --test scripts/test-'+key.slice(5)+'.js');
 }
 // A development-only npm delta is eligible for positive qualification of
 // the already installed graph. Preserve manifest and non-dev lock semantics.
@@ -365,7 +376,7 @@ export function appBuildScriptAdditionsOnlyManifestChange(before,after){
 const oleoleBuildManifest='apps/oleole/package.json';
 const oleoleBuildScript='apps/oleole/scripts/build-fracta-preview.js';
 const inoxExperimentalRoots=Object.freeze(['experiments/javascript-inox','tools/inox-image','package-lock.json']);
-export function livingPreparationKind(name,paths,{copCoreTestOnly=false,cogentiaRoutingTestOnly=false,inoxHistoricalBuildOnly=false,inoxDevelopmentOnly=false,oleoleBuildOnly=false}={}){
+export function livingPreparationKind(name,paths,{copCoreTestOnly=false,cogentiaRoutingTestOnly=false,inoxHistoricalBuildOnly=false,inoxDevelopmentOnly=false,oleoleBuildOnly=false,operiumTestOnly=false}={}){
  // The public standalone console has its own npm graph and static
  // build. Neither MCP, Consent nor ONA loads these two manifests.
  // Its dependency preparation belongs to the console, not this worker.
@@ -379,7 +390,8 @@ export function livingPreparationKind(name,paths,{copCoreTestOnly=false,cogentia
   new Set([oleoleBuildManifest,oleoleBuildScript]):new Set();
  const required=paths.filter(p=>!independentConsole.has(p)&&!independentAppBuild.has(p)&&livingPreparationRequired([p])&&
    !(name==='inseme'&&copCoreTestOnly&&p==='packages/cop-core/package.json')&&
-   !(name==='cogentia'&&cogentiaRoutingTestOnly&&p==='package.json'));
+   !(name==='cogentia'&&cogentiaRoutingTestOnly&&p==='package.json')&&
+   !(name==='operium'&&operiumTestOnly&&p==='package.json'));
  if(!required.length)return 'none';
  // Only the identified native build/test-only manifest deltas
  // are eligible. The experimental resource trees and lock must be equal;
@@ -636,7 +648,10 @@ export function preparationForRevision(name,from,to,consumer){
    paths.includes(oleoleBuildManifest)&&appBuildScriptAdditionsOnlyManifestChange(
      run('git',['-C',repo,'show',from+':'+oleoleBuildManifest]),
      run('git',['-C',repo,'show',to+':'+oleoleBuildManifest]));
- return livingPreparationKind(name,paths,{copCoreTestOnly,cogentiaRoutingTestOnly,inoxHistoricalBuildOnly,inoxDevelopmentOnly,oleoleBuildOnly});
+ const operiumTestOnly=name==='operium'&&paths.includes('package.json')&&
+   operiumNativeTestAdditionsOnlyManifestChange(run('git',['-C',repo,'show',from+':package.json']),
+     run('git',['-C',repo,'show',to+':package.json']));
+ return livingPreparationKind(name,paths,{copCoreTestOnly,cogentiaRoutingTestOnly,inoxHistoricalBuildOnly,inoxDevelopmentOnly,oleoleBuildOnly,operiumTestOnly});
 }
 async function livingAdapters(target=livingTargets.mcp){
  const {observeMcpSources}=await import(pathToFileURL(path.join(canonicalMcp,'scripts/lib/mcp-source-observation.js')).href);
