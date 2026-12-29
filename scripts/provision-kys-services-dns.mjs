@@ -2,7 +2,7 @@
 /**
  * Idempotent Cloudflare DNS-only CNAME provisioning for a FIXED allowlist.
  * No secret is printed. Default is read-only; --apply is explicit.
- * --site=services (default; backward-compatible), --site=museum, --site=orta, --site=cogentia, --site=corti, --site=2038, --site=pertitellu, --site=corpus, --site=memoires or --site=oleole.
+ * --site=services (default; backward-compatible), --site=museum, --site=orta, --site=cogentia, --site=corti, --site=2038, --site=pertitellu, --site=lepp, --site=corpus, --site=memoires or --site=oleole.
  * Run on the authorized operator workstation with CLOUDFLARE_API_TOKEN set,
  * or CLOUDFLARE_API_KEY (with CLOUDFLARE_EMAIL only for legacy global-key auth).
  * CLI availability and token access do not supply COP effect authorization.
@@ -16,6 +16,7 @@ const SITES = Object.freeze({
   corti: Object.freeze({ zone: 'acorsica.org', name: 'corti.acorsica.org', target: 'fracta.fractavolta.com' }),
   orta: Object.freeze({ zone: 'acorsica.org', name: 'orta.acorsica.org', target: 'fracta.fractavolta.com' }),
   pertitellu: Object.freeze({ zone: 'baronsmariani.org', name: 'pertitellu.baronsmariani.org', target: 'fracta.fractavolta.com' }),
+  lepp: Object.freeze({ zone: 'baronsmariani.org', name: 'lepp.baronsmariani.org', target: 'fracta.fractavolta.com' }),
   '2038': Object.freeze({ zone: 'baronsmariani.org', name: '2038.baronsmariani.org', target: 'fracta.fractavolta.com' }),
   memoires: Object.freeze({ zone: 'baronsmariani.org', name: 'memoires.baronsmariani.org', target: 'fracta.fractavolta.com' }),
   oleole: Object.freeze({ zone: 'acorsica.org', name: 'oleole.acorsica.org', target: 'fracta.fractavolta.com' }),
@@ -24,7 +25,7 @@ const SITES = Object.freeze({
 const argv = process.argv.slice(2)
 const selectors = argv.filter(arg => arg.startsWith('--site='))
 if (selectors.length > 1 || argv.some(arg => !['--apply','--migrate'].includes(arg) && !arg.startsWith('--site='))) {
-  console.error('Usage: provision-kys-services-dns.mjs [--site=services|--site=museum|--site=orta|--site=cogentia|--site=corti|--site=2038|--site=pertitellu|--site=corpus|--site=memoires|--site=oleole] [--apply]')
+  console.error('Usage: provision-kys-services-dns.mjs [--site=services|--site=museum|--site=orta|--site=cogentia|--site=corti|--site=2038|--site=pertitellu|--site=lepp|--site=corpus|--site=memoires|--site=oleole] [--apply]')
   process.exit(2)
 }
 const selected = selectors[0]?.slice('--site='.length) || 'services'
