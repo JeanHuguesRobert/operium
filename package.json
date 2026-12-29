@@ -72,6 +72,7 @@
     "test:ona-ci-anomalies": "node --test scripts/test-ona-ci-anomalies.js",
     "test:capability-episodes": "node --test scripts/test-capability-episodes.js",
     "test:capability-episode-memory": "node --test scripts/test-capability-episode-memory.js",
+    "test:guide-evidence-reader": "node --test scripts/test-guide-evidence-reader.js",
     "test:ona-recovery": "node scripts/test-ona-recovery.js",
     "test:ona-recovery-observer": "node scripts/test-ona-recovery-observer.js",
     "test:ona-peer-sync": "node scripts/test-ona-peer-sync.js",
