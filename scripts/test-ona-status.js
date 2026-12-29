@@ -92,6 +92,23 @@ try {
   assert.equal(effectiveness.result.latest_reason,"guide_daily_ceiling");
   const unknown=cycle.probes.find(p=>p.probe_kind==="guide_effectiveness");
   assert.equal(unknown.ok,null);assert.equal(unknown.skipped,true);
+  assert.equal(unknown.result.synthesis_candidates,null);
+  assert.equal(effectiveness.result.documentary_orientation,0);
+  assert.equal(effectiveness.result.measured_native_neurons,null);
+  const expectedPort=await startMockService({ok:true,service:"fractavolta-guide",
+    context:{semantic_retrieval:{state:"unknown"}},
+    effectiveness:{schema:"cogentia.guide-effectiveness/v1",state:"degraded_observed",assessment:"expected_test_only",
+      completed:1,outcomes:{documentary_leads:1},qualification:{matched_expected_tests:1,unqualified:0},
+      latest:{reason:"guide_resident_not_enabled",at:"2026-12-28T15:05:27.294Z"}}});
+  const expectedCycle=await probeOnaServices(catalogue,{hostname:"test-thinkpad",onaPort,
+    env:{ONA_GUIDE_HEALTH_URL:`http://127.0.0.1:${expectedPort}/guide/health`},timeoutMs:3000});
+  const sem=expectedCycle.probes.find(p=>p.probe_kind==="guide_semantic");
+  assert.equal(sem.ok,null);assert.equal(sem.skipped,true);assert.equal(sem.result.semantic_retrieval,"unknown");
+  const effect=expectedCycle.probes.find(p=>p.probe_kind==="guide_effectiveness");
+  assert.equal(effect.ok,null);assert.equal(effect.skipped,true);assert.equal(effect.result.state,"expected_test_only");
+  assert.equal(effect.result.history_state,"degraded_observed");assert.equal(effect.result.matched_expected_tests,1);
+  assert.equal(effect.result.documentary_leads,1);assert.equal(effect.result.synthesis_candidates,0);
+  assert.equal(effect.result.latest_at,"2026-12-28T15:05:27.294Z");
 
   const failedCycle = {
     probes: [
