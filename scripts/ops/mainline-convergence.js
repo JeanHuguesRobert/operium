@@ -238,6 +238,63 @@ export function observeCorpusConvergence(){
   return {runtime_mode:'living_code',state:'observation_failed',ok:false,observed_at:new Date().toISOString()};
  return singleSourceConvergence({desired,local,unit,health,target});
 }
+const civicTarget=Object.freeze({service:'pertitellu-fracta-preview.service',repo:'inseme',branch:'main',
+ root:path.join(repos,'inseme/apps/platform/fracta'),port:8893,healthy:h=>h?.ok===true});
+// Same single-source observation and protected restart lifecycle as other
+// Living Code consumers. The two exact hosts must agree on startup identity.
+export function civicHealthPair(corte,national){
+ if(corte?.ok!==true||national?.ok!==true||corte.service!=='pertitellu-corte'||national.service!=='lepp-national'||
+    corte.identity_ready!==true||national.identity_ready!==true||
+    !isDeepStrictEqual(corte.source_at_startup,national.source_at_startup))return null;
+ const source=corte.source_at_startup?.inseme;
+ return {ok:true,source_at_startup:source?.dirty===false&&source.branch==='main'&&sha.test(source.revision||'')?corte.source_at_startup:null};
+}
+export function reconcileCivicAdapter(a,{recoverUnknownStartup=false}={}){
+ const target=civicTarget;
+ let local=a.observe(),desired=a.desired(),unit=a.inspect(),health=a.health();
+ const observe=()=>singleSourceConvergence({desired,local,unit,health,target});
+ let result=observe();
+ if(result.state==='source_advanced'){
+  const sync=a.sync(desired);
+  if(!['CURRENT','FAST_FORWARDED'].includes(sync.status))return {...result,state:'source_sync_blocked',sync_status:sync.status,ok:false};
+  local=a.observe();desired=a.desired();unit=a.inspect();health=a.health();result=observe();
+ }
+ const recovering=result.state==='startup_observation_required'&&recoverUnknownStartup;
+ if(result.state!=='restart_required'&&!recovering)return result;
+ const before={local,desired,unit,health};
+ try{a.preflight(desired);}catch(e){return {...result,state:'dependency_preparation_required',ok:false,error:String(e.message).split('\n')[0].slice(0,200)};}
+ local=a.observe();desired=a.desired();unit=a.inspect();health=a.health();
+ if(!isDeepStrictEqual(before,{local,desired,unit,health}))return {...observe(),state:'source_advanced',ok:false};
+ const receipt=a.restart();
+ local=a.observe();desired=a.desired();unit=a.inspect();health=a.health();result=observe();
+ const verified=receipt.ok===true&&String(receipt.new_pid)===unit.MainPID&&unit.MainPID!==before.unit.MainPID&&result.ok&&a.publicVerified();
+ return {...result,ok:verified,state:verified?'verified':receipt.ok===true?'observation_failed':receipt.state||'observation_failed',
+  receipt:receipt.request_id??null,error:receipt.error??null,...(recovering?{previous_startup:'unknown'}:{})};
+}
+export async function reconcileCivic({recoverUnknownStartup=false}={}){
+ const root=path.join(repos,'inseme'),target=civicTarget;
+ const {syncExistingRepo}=await import(pathToFileURL(path.join(canonicalMcp,'scripts/ops/git-sync-clean-repos.js')).href);
+ const git=args=>run('git',['-C',root,...args]);
+ const observe=()=>{const revision=git(['rev-parse','HEAD']),branch=git(['branch','--show-current']),dirty=git(['status','--porcelain=v1','--untracked-files=all'])!=='';return {revision,branch,dirty,execution_dirty:dirty};};
+ const desired=()=>remoteHead('inseme','main');
+ const hosts=['pertitellu.baronsmariani.org','lepp.baronsmariani.org'];
+ const json=(url,host)=>{try{return JSON.parse(run('curl',['-fsS','--max-time','8',...(host?['-H','Host: '+host]:[]),url]));}catch{return null;}};
+ const health=()=>civicHealthPair(...hosts.map(h=>json('http://127.0.0.1:8893/health',h)));
+ const adapter={observe,desired,inspect:()=>inspectLivingUnit(target),health,
+  sync:expected=>syncExistingRepo(root,{apply:true,beforeMerge:({remote})=>remote===expected}),
+  preflight:expected=>{
+   prepareInstalledPnpm(expected,()=>({inseme:observe()}),()=>({inseme:desired()}),'inseme');
+   run(process.execPath,['--test','apps/platform/scripts/civic-instance-api.test.mjs','apps/platform/scripts/civic-wiki-api.test.mjs'],{cwd:root,timeout:60000});
+  },
+  restart:()=>{const request_id='living-civic-'+randomUUID();try{return JSON.parse(run(process.execPath,['scripts/super/service-restart-client.mjs',target.service,request_id],{cwd:canonicalMcp,timeout:150000}));}
+   catch(e){try{return JSON.parse(String(e.stdout||''));}catch{throw Error('restart_outcome_unknown: '+request_id);}}},
+  publicVerified:()=>{
+   const pair=civicHealthPair(...hosts.map(h=>json('https://'+h+'/health')));
+   const ids=hosts.map(h=>json('https://'+h+'/api/instance')?.instanceId);
+   return pair?.source_at_startup?.inseme?.revision===observe().revision&&ids[0]==='00000000-0000-0000-0000-000000000010'&&ids[1]==='56cc64dd-56a9-452d-8bac-d0fdd8b179e7';
+  }};
+ return withReleaseLifecycleLock(()=>reconcileCivicAdapter(adapter,{recoverUnknownStartup}));
+}
 const livingBranches={cogentia:'main',...reposSpec};
 export function livingSourcePlan(local,desired,startup=null){
  const keys=Object.keys(livingBranches);
@@ -896,13 +953,17 @@ async function workerResult(){
    return {ok:detail.ok,exitCode:detail.ok?0:1,error:detail.ok?null:detail.error||'convergence_failed',detail};
   }catch(e){return convergenceException(e);}
 }
-export async function runScheduledHeartbeat(){
-  try{const {stdout}=await promisify(execFile)(process.execPath,[fileURLToPath(import.meta.url)],{env:workerEnv(),timeout:420000,maxBuffer:1024*1024});return JSON.parse(stdout);}
+export async function runScheduledHeartbeat({args=[]}={}){
+  if(args.length&&!(args.length===1&&args[0]==='--civic'))return {ok:false,exitCode:1,error:'unsupported_convergence_arguments'};
+  try{const {stdout}=await promisify(execFile)(process.execPath,[fileURLToPath(import.meta.url),...args],{env:workerEnv(),timeout:420000,maxBuffer:1024*1024});return JSON.parse(stdout);}
   catch(e){try{return JSON.parse(String(e.stdout||''));}catch{return {ok:false,exitCode:1,error:'convergence_worker_interrupted'};}}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  const args=process.argv.slice(2);
- if(args[0]==='--deploy-ona'&&(args.length===1||(args.length===2&&args[1]==='--qualify-current-baseline'))){
+ if(args.length===1&&['--civic','--recover-civic'].includes(args[0])){
+  try{const detail=await reconcileCivic({recoverUnknownStartup:args[0]==='--recover-civic'});console.log(JSON.stringify({ok:detail.ok,exitCode:detail.ok?0:1,detail}));process.exitCode=detail.ok?0:1;}
+  catch(e){const r=convergenceException(e);console.log(JSON.stringify(r));process.exitCode=r.exitCode;}
+ }else if(args[0]==='--deploy-ona'&&(args.length===1||(args.length===2&&args[1]==='--qualify-current-baseline'))){
   try{const r=await reconcileOna({requalifyInstalledBaseline:args.length===2});console.log(JSON.stringify(r));process.exitCode=r.ok?0:1;}
   catch(e){console.error(JSON.stringify({ok:false,error:String(e.message).split('\n')[0]}));process.exitCode=1;}
  }else if(args.length===1&&args[0]==='--recover-living-consent'){

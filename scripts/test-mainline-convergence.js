@@ -627,3 +627,21 @@ test('a newly named direct Operium test script leaves dependency preparation unc
  assert.equal(livingPreparationKind('operium',[...p,'package-lock.json'],{operiumTestOnly:true}),'unsupported');
  assert.equal(livingPreparationKind('cogentia',p,{operiumTestOnly:true}),'unsupported');
 });
+
+import {civicHealthPair,reconcileCivicAdapter} from './ops/mainline-convergence.js';
+test('civic convergence reuses single-source lifecycle and restarts only a qualified advance',()=>{
+ const source=revision=>({inseme:{branch:'main',revision,dirty:false}});
+ const healthy=revision=>civicHealthPair({ok:true,identity_ready:true,service:'pertitellu-corte',source_at_startup:source(revision)},
+  {ok:true,identity_ready:true,service:'lepp-national',source_at_startup:source(revision)});
+ assert.equal(civicHealthPair({ok:true,identity_ready:true,service:'pertitellu-corte',source_at_startup:source(a)},
+  {ok:true,identity_ready:true,service:'lepp-national',source_at_startup:source(b)}),null);
+ for(const mode of ['current','dirty','advance','unknown','recover','dependency','raced','public-failed']){
+  let local={revision:b,branch:'main',dirty:mode==='dirty'},pid='123',h=mode==='current'?healthy(b):['unknown','recover'].includes(mode)?{ok:true,source_at_startup:null}:healthy(a);let desired=b;const calls=[];
+  const adapter={observe:()=>({...local}),desired:()=>desired,inspect:()=>({WorkingDirectory:'/srv/cogentia/repos/inseme/apps/platform/fracta',MainPID:pid,ActiveState:'active'}),health:()=>h,
+   sync:()=>{throw Error('unexpected sync');},preflight:()=>{calls.push('preflight');if(mode==='dependency')throw Error('missing lock');if(mode==='raced')desired=a;},
+   restart:()=>{calls.push('restart');pid='124';h=healthy(b);return {ok:true,new_pid:pid,request_id:'fixture'};},publicVerified:()=>mode!=='public-failed'};
+  const r=reconcileCivicAdapter(adapter,{recoverUnknownStartup:mode==='recover'});
+  assert.equal(r.state,({current:'current',dirty:'source_sync_blocked',advance:'verified',unknown:'startup_observation_required',recover:'verified',dependency:'dependency_preparation_required',raced:'source_advanced','public-failed':'observation_failed'})[mode],mode);
+  assert.deepEqual(calls, ['advance','recover','public-failed'].includes(mode)?['preflight','restart']:['dependency','raced'].includes(mode)?['preflight']:[],mode);
+ }
+});
