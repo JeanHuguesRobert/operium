@@ -274,8 +274,8 @@ export function reconcileCivicAdapter(a,{recoverUnknownStartup=false}={}){
 export async function reconcileCivic({recoverUnknownStartup=false}={}){
  const root=path.join(repos,'inseme'),target=civicTarget;
  const {syncExistingRepo}=await import(pathToFileURL(path.join(canonicalMcp,'scripts/ops/git-sync-clean-repos.js')).href);
- const git=args=>run('git',['-C',root,...args]);
- const observe=()=>{const revision=git(['rev-parse','HEAD']),branch=git(['branch','--show-current']),dirty=git(['status','--porcelain=v1','--untracked-files=all'])!=='';return {revision,branch,dirty,execution_dirty:dirty};};
+ const {observeCivicSource}=await import(pathToFileURL(path.join(root,'apps/platform/fracta/civic-source-observation.mjs')).href);
+ const observe=()=>observeCivicSource(root);
  const desired=()=>remoteHead('inseme','main');
  const hosts=['pertitellu.baronsmariani.org','lepp.baronsmariani.org'];
  const json=(url,host)=>{try{return JSON.parse(run('curl',['-fsS','--max-time','8',...(host?['-H','Host: '+host]:[]),url]));}catch{return null;}};
