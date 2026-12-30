@@ -186,6 +186,10 @@ test('COP source changes use existing build; changed dependency locks remain blo
  assert.equal(livingPreparationKind('inseme',['packages/cop-core/tsconfig.build.json']),'unsupported');
  assert.equal(livingPreparationKind('operium',['packages/cop-core/src/index.ts']),'unsupported');
  assert.equal(livingPreparationKind('inseme',['docs/cop-persistence-source-vs-projection.md']),'none');
+ assert.equal(livingPreparationKind('inseme',['packages/cop-core/ImplementationProfiles.md']),'none');
+ assert.equal(livingPreparationKind('inseme',['packages/cop-core/Architecture.md','packages/cop-core/src/index.ts']),'cop_core_build');
+ assert.equal(livingPreparationKind('inseme',['packages/cop-core/ImplementationProfiles.md','packages/cop-core/package.json']),'unsupported');
+ assert.equal(livingPreparationKind('inseme',['packages/cop-core/resources/fixture.md']),'unsupported');
 });
 test('standalone console manifests do not require service dependency preparation',()=>{
  const consolePaths=['apps/console/package.json','apps/console/package-lock.json'];

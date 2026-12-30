@@ -445,7 +445,10 @@ export function livingPreparationKind(name,paths,{copCoreTestOnly=false,cogentia
  // workspace locks, dependency fields and other inputs remain checked.
  const independentAppBuild=name==='inseme'&&oleoleBuildOnly?
   new Set([oleoleBuildManifest,oleoleBuildScript]):new Set();
- const required=paths.filter(p=>!independentConsole.has(p)&&!independentAppBuild.has(p)&&livingPreparationRequired([p])&&
+ // Top-level COP Core specification documents are not compiler inputs.
+ // Keep checking all source, configuration, lock and nested resource paths.
+ const copCoreDocument=p=>name==='inseme'&&/^packages\/cop-core\/[^/]+\.md$/.test(p);
+ const required=paths.filter(p=>!independentConsole.has(p)&&!independentAppBuild.has(p)&&!copCoreDocument(p)&&livingPreparationRequired([p])&&
    !(name==='inseme'&&copCoreTestOnly&&p==='packages/cop-core/package.json')&&
    !(name==='cogentia'&&cogentiaRoutingTestOnly&&p==='package.json')&&
    !(name==='operium'&&operiumTestOnly&&p==='package.json'));
