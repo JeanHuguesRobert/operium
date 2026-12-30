@@ -130,3 +130,12 @@ scope, then use the existing owner edge activation route. Subsequent frontend
 promotion should reuse #87/#93's convergence and atomic pointer, not a second
 scheduler. Do not publish the current generic home with inherited Corte
 branding and unsituated historic feed reads (reported to #59 on 30 December).
+
+`PLAYWRIGHT_MODULE=<installed playwright module> node scripts/ops/verify-civic-frontend.mjs <candidate release>`
+checks every manifest hash and probes the real application in Chromium on both
+exact hostnames, using the existing public identity API and public registry.
+It blocks unsolicited non-GET traffic and unsituated legacy civic-table reads,
+checks situated identity, home availability and the personal profile route.
+`--live` performs the same read-only UI smoke after activation. It intentionally
+blocks realtime, so the connection indicator is not part of this check. This
+is not an acceptance test of every interactive civic workflow.
