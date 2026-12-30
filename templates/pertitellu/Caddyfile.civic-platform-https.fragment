@@ -1,0 +1,65 @@
+# #93: one Platform SPA release, two independently resolved civic origins.
+# Candidate for promotion after #59's situated navigation/availability check.
+(civic_platform_shared) {
+	encode zstd gzip
+	header {
+		X-Robots-Tag "noindex, nofollow"
+		X-Content-Type-Options "nosniff"
+	}
+	@identity path /health /api/health /api/instance /api/pertitellu/health
+	handle @identity {
+		reverse_proxy 127.0.0.1:8893
+	}
+	# Only the independently qualified API mounts are admitted above. Do not
+	# make a legacy Netlify/SPA route look like a functioning backend.
+	@unopened_api path /api/* /.netlify/*
+	handle @unopened_api {
+		respond "Civic API not yet available" 503
+	}
+	@assets path_regexp civic_assets ^/(?:assets/[A-Za-z0-9_.-]+\.(?:js|css|png|jpg|jpeg|svg|webp|woff|woff2|ttf)|images/(?:favicon\.svg|og-image\.png))$
+	handle @assets {
+		root * {$CIVIC_FRONTEND_ROOT:/srv/cogentia/releases/civic-frontend/current}
+		file_server
+	}
+	# Old public directories are not automatically common tenant content.
+	# No source maps, arbitrary historical documents or other static projections.
+	@unpublished_files path_regexp unpublished_files (?i)(?:^/(?:assets|images)/|\.(?:map|pdf|md|json|ya?ml|env|ts|mjs|html|js|css)$)
+}
+
+(civic_platform_app) {
+	handle @unpublished_files {
+		respond "Not published" 404
+	}
+	handle {
+		root * {$CIVIC_FRONTEND_ROOT:/srv/cogentia/releases/civic-frontend/current}
+		header Cache-Control "no-store"
+		rewrite * /index.html
+		file_server
+	}
+}
+
+https://pertitellu.baronsmariani.org {
+	import civic_platform_shared
+	@archive path /archives /en-preparation.html
+	handle @archive {
+		root * /srv/www/pertitellu/current
+		rewrite * /en-preparation.html
+		file_server
+	}
+	# Preserve the existing published read-only Git Wiki until #32's actual
+	# Platform Wiki and its historical links are ready to take over.
+	@wiki path /wiki /wiki/*
+	handle @wiki {
+		reverse_proxy 127.0.0.1:8893
+	}
+	import civic_platform_app
+}
+
+https://lepp.baronsmariani.org {
+	import civic_platform_shared
+	@archive path /archives /en-preparation.html
+	handle @archive {
+		respond "Not published on this instance" 404
+	}
+	import civic_platform_app
+}

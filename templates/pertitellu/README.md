@@ -105,3 +105,28 @@ civique **`pertitellu-corte` (LePP / Corte)** à l'adresse :
 4. **Secrets et Vault** :
    - Aucun secret applicatif n'est committé dans Git.
    - Les clés et paramètres d'instance sont résolus depuis `instance_config` (Vault Supabase).
+
+## 30 December — generic Platform frontend candidate (not active)
+
+`python3 -B scripts/ops/prepare-civic-frontend.py` prepares a single common
+SPA from an exact published Inseme `main` archive. The offline frozen pnpm
+installation and build are isolated from the working checkout and its local
+configuration. Only `index.html`, compiled assets and the two public images
+are projected into an immutable-by-convention content-addressed candidate under
+`/srv/cogentia/releases/civic-frontend/`; no legacy public documentation tree,
+source maps, or local env files are copied. The candidate manifest hashes all
+projected files. Preparation does not set `current` or change the edge.
+
+`Caddyfile.civic-platform-https.fragment` is the proposed replacement for the
+installed preview fragment. Both exact origins use the same release pointer;
+identity and health stay on the existing loopback service. Unopened APIs
+remain 503. Corte keeps its 41-document landing at `/archives` and its existing
+read-only `/wiki`; the national host cannot fetch those archives. The SPA will
+provide its own situated navigation, feature availability and profile route
+(#59), including a link to the retained Corte archives. The existing HTTP
+redirect fragment is unchanged. Before activating, qualify the actual candidate
+in Chromium with both real origin bindings, check the available routes and
+scope, then use the existing owner edge activation route. Subsequent frontend
+promotion should reuse #87/#93's convergence and atomic pointer, not a second
+scheduler. Do not publish the current generic home with inherited Corte
+branding and unsituated historic feed reads (reported to #59 on 30 December).
