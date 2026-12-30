@@ -1,6 +1,7 @@
 ---
 title: Magistral → coding-agent routing (Guide synthesis)
 date: '2026-08-24'
+last_modified_at: '2026-12-30'
 document_role: operational
 document_kind: method
 visibility: public
@@ -32,7 +33,39 @@ provenance:
 **App code:** Cogentia Guide / MCP, Inseme Magistral, Agent CLI Gateway.  
 **Decision:** [`decisions/magistral-coding-agent-routing.md`](../decisions/magistral-coding-agent-routing.md).
 
-**Topology (since 2026-09-23):** `fracta` is the public TLS/DNS edge only
+## Current reading contract (2026-12-30)
+
+This runbook records the evolution of **one Guide synthesis route**, not the
+complete inventory of inference or Judgment capabilities. Do not apply a
+historical map, provider version, secret synchronization command or topology
+below as a current deployment recipe without reconciling its actual consumer.
+
+- [Operium #77](https://github.com/JeanHuguesRobert/operium/issues/77)
+  supersedes the September two-node edge topology: Fracta2 is now the
+  production edge and compute node. Follow the current edge and convergence
+  evidence in #77 and [#87](https://github.com/JeanHuguesRobert/operium/issues/87).
+- The resident Magistral `/service-info` observation on 2026-12-30 declared
+  local Codex ACP for `fractavolta-guide` and OpenAI embeddings. This is a
+  dated declaration by that instance, not proof of end-to-end inference or
+  an exhaustive capability inventory.
+- The [current Magistral architecture](https://github.com/JeanHuguesRobert/inseme/blob/main/packages/magistral/README.md)
+  distinguishes Judgment and Compute, with capability offers and execution
+  bindings. Cloudflare Workers AI has a separate, exercised in-process
+  Judgment path ([Inseme #197, December 28 evidence](https://github.com/JeanHuguesRobert/inseme/issues/197#issuecomment-8163009686));
+  do not infer its absence from the resident router's service-info.
+- Guide V2 activation/qualification belongs to [Operium #45](https://github.com/JeanHuguesRobert/operium/issues/45);
+  V3 synthesis and the complementary BYOAI continuation belong to
+  [Cogentia #330](https://github.com/JeanHuguesRobert/cogentia/issues/330).
+  Follow their latest evidence rather than replaying the old promotion.
+- The broader documentation reconciliation is tracked in
+  [Cogentia #400](https://github.com/JeanHuguesRobert/cogentia/issues/400).
+
+## Historical topology and routing recipes
+
+The following sections preserve historical evidence and operator recipes.
+Their commands and specific versions require current-state verification before use.
+
+**Historical topology (2026-09-23, superseded by #77):** `fracta` is the public TLS/DNS edge only
 (Caddy `cogentia.fractavolta.com` reverse-proxies `@mcp` paths to
 `http://100.84.109.87:8791`, fracta2's Tailscale IP — same pattern already
 used for `browser.fractavolta.com`). `fracta2` (11 GiB RAM / 2 OCPU,
@@ -43,7 +76,7 @@ session. Fracta's own copies of those services are stopped and disabled
 [Operium issue #55](https://github.com/JeanHuguesRobert/operium/issues/55)
 for the migration record.
 
-## Observed path (product, until ACP promotion)
+## Historical observed path (before ACP promotion)
 
 ```text
 Browser (fractavolta.com/guide)
@@ -62,7 +95,7 @@ Server turns are **stateless**. Conversation continuity is client `history`.
 
 Keep **`COGENTIA_GUIDE_AGENT_GATEWAY=0`** so Guide does not bypass Magistral.
 
-## Local Codex ACP promotion (now on fracta2)
+## Local Codex ACP promotion (September 2026 baseline)
 
 When the shared integration test has passed, Magistral can directly
 mobilize the locally authenticated Codex through ACP. This replaces the
@@ -128,7 +161,7 @@ created. If the new process fails to start or does not advertise an
 restores the previous Node router and Guide configuration. Revert manually by
 removing those same drop-ins and restarting both services.
 
-## Desired Magistral map
+## Historical desired Magistral map (August–September 2026)
 
 Canonical template (no secrets):
 
@@ -211,7 +244,7 @@ see [agent-gateway-windows-lifetime.md](agent-gateway-windows-lifetime.md)
 | tier `fast` | Magistral when `model === "magistral"` |
 | `grok` / `claude` / `codex` | Agent gateway adapter models |
 
-## Apply (operator — via trust perimeter)
+## Historical apply recipe (operator — via trust perimeter; reconcile before reuse)
 
 **Since the 2026-09-23 migration ([issue #55](https://github.com/JeanHuguesRobert/operium/issues/55)),
 `magistral.service` and `mcp-cogentia.service` run on `fracta2`, not
