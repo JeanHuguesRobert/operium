@@ -107,7 +107,8 @@ def prepare(repo=REPO, state=STATE):
                     run(['node', '../../packages/cop-host/scripts/compile-briques.js', '--app', 'platform',
                          '--profile', 'brique-profiles/pertitellu-corte.json'], cwd=app,
                         stdout=output, stderr=subprocess.STDOUT)
-                    run(['node', 'node_modules/vite/bin/vite.js', 'build', '--outDir', str(stage / 'dist'),
+                    run(['env', 'INSEME_DEPLOYMENT_PROFILE=civic-platform',
+                         'node', 'node_modules/vite/bin/vite.js', 'build', '--outDir', str(stage / 'dist'),
                          '--sourcemap', 'false', '--minify', 'false'], cwd=app,
                         timeout=90, stdout=output, stderr=subprocess.STDOUT)
             except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
