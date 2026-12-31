@@ -72,7 +72,9 @@ to understand interrupted acts.
 
 ### Concrete examples and evidence
 
-1. On 12 December a collection outlasted the protected deadline and left
+1. On 12 December a collection ended with an uncertain outcome after
+   about 127.5 seconds, consistent with the 125-second protected deadline
+   (the old receipt did not record the exact termination cause). It left
    deployment exclusion active. The owner reconciled the exact incident
    at 20:44 UTC; the original receipt was preserved. The bounded scan,
    explicit effect boundary and later atomic retirement address this
