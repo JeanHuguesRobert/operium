@@ -1,4 +1,4 @@
-# #93: one Platform SPA release, two independently resolved civic origins.
+# #93/#185: one Platform SPA build, three independently resolved civic origins.
 # Living Platform ingress. No global preview or application-wide qualification gate.
 (civic_platform_shared) {
 	encode zstd gzip
@@ -62,4 +62,30 @@ https://lepp.baronsmariani.org {
 		respond "Not published on this instance" 404
 	}
 	import civic_platform_app
+}
+
+# Inseme #185: reuse the existing Platform and the published Living Book.
+# Install this common fragment in place of pertitellu-tls.caddy and retire
+# the separate 2038-tls.caddy vhost in the same edge transition.
+https://2038.baronsmariani.org {
+	encode zstd gzip
+	# Existing published book paths remain independent of the SPA. The
+	# homepage / becomes civic; /index.html remains the book's homepage.
+	@book {
+		not path / /health /api /api/* /.netlify/* /assets/*
+		file {
+			root /srv/www/2038/current
+			try_files {path} {path}/index.html
+		}
+	}
+	handle @book {
+		root * /srv/www/2038/current
+		@webmanifest path *.webmanifest
+		header @webmanifest Content-Type application/manifest+json
+		file_server
+	}
+	handle {
+		import civic_platform_shared
+		import civic_platform_app
+	}
 }
