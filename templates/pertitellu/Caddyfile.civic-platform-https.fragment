@@ -6,8 +6,8 @@
 		X-Robots-Tag "noindex, nofollow"
 		X-Content-Type-Options "nosniff"
 	}
-	@identity path /health /api/health /api/instance /api/pertitellu/health
-	handle @identity {
+	@platform_api path /health /api/*
+	handle @platform_api {
 		reverse_proxy 127.0.0.1:8893
 	}
 	# Each actual situated API handler reports its own availability. Do not

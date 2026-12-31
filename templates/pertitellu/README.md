@@ -143,3 +143,16 @@ checks situated identity, home availability and the personal profile route.
 `--live` performs the same read-only UI smoke after activation. It intentionally
 blocks realtime, so the connection indicator is not part of this check. This
 is not an acceptance test of every interactive civic workflow.
+
+### 31 December — Platform Vivante
+
+The Principal removed the global identity-preview regime. Presentation
+findings in the Chromium smoke are reported independently, not promotion
+failures; identity, runtime errors and unintended unscoped reads remain
+material defects. The generic civic server owns `/api/*` dispatch and its
+actual per-route availability, rather than duplicating feature activation
+rules in Caddy. Legacy Netlify endpoints remain unmapped. `prepare-civic-frontend.py
+--promote <release>` verifies the manifest and atomically sets the single
+unprivileged `current` pointer; this is independent of the one-time owner
+edge change. A pointer update is not evidence of public activation until
+HTTPS serves that bundle on both origins.

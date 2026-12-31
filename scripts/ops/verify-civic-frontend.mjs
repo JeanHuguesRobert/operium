@@ -67,11 +67,11 @@ try {
         await page.waitForFunction(()=>window.__OPHELIA_INSTANCE__||document.body.textContent.includes("Erreur d'initialisation"),{timeout:15000}).catch(()=>{});
         await page.waitForTimeout(1200);
         const observation=await page.evaluate(()=>({title:document.title,instance:window.__OPHELIA_INSTANCE__?.instanceId||null,body:document.body.innerText}));
-        const defects=[];
+        const defects=[],presentation=[];
         if(observation.instance!==id)defects.push('wrong_or_missing_instance');
         if(!observation.body.toLocaleLowerCase('fr').includes(label.toLocaleLowerCase('fr')))defects.push('missing_situated_name');
-        if(route==='/'&&host.startsWith('lepp.')&&/(#PERTITELLU|\bCAPITALE\b|Consultations citoyennes Pertitellu)/i.test(observation.body))defects.push('inherited_corte_branding');
-        if(route==='/'&&!/en (?:cours de )?développement/i.test(observation.body))defects.push('missing_progressive_availability');
+        if(route==='/'&&host.startsWith('lepp.')&&/(#PERTITELLU|\bCAPITALE\b|Consultations citoyennes Pertitellu)/i.test(observation.body))presentation.push('inherited_corte_branding');
+        if(route==='/'&&!/en (?:cours de )?développement/i.test(observation.body))presentation.push('missing_progressive_availability');
         if(route==='/profile'&&!/profil citoyen/i.test(observation.body))defects.push('missing_civic_profile');
         if(route==='/profile'&&!/se connecter/i.test(observation.body))defects.push('missing_personal_signin');
         if(unsituated.length)defects.push('unsituated_legacy_reads');
@@ -80,7 +80,7 @@ try {
         // user or send writes. Some explicitly read-only RPCs may later be
         // qualified separately; do not silently execute unknown POSTs here.
         if(blocked.length)defects.push('unqualified_non_get_requests');
-        results.push({host,route,ok:!defects.length,defects,instance:observation.instance,title:observation.title,
+        results.push({host,route,ok:!defects.length,defects,presentation,instance:observation.instance,title:observation.title,
           unsituated:[...new Set(unsituated)],blocked:[...new Set(blocked)],errors:[...new Set(errors)]});
       }
     }finally{await context.close();}

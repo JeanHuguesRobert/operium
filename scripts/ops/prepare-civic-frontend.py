@@ -6,6 +6,7 @@ scheduler. Use the existing offline pnpm store, then project only the common
 frontend files into an identifiable release. #93 owns promotion after #59's
 browser/route qualification.
 """
+import argparse
 import fcntl
 import hashlib
 import json
@@ -135,9 +136,59 @@ def prepare(repo=REPO, state=STATE):
                     'tree_sha256': tree, 'files': len(inventory)}
 
 
+def validate_candidate(release, state=STATE):
+    release = Path(release)
+    if release.parent.resolve() != state.resolve() or release.is_symlink() or not release.is_dir():
+        raise ValueError('invalid_release_directory')
+    manifest = json.loads(regular(release / 'manifest.json').read_text())
+    inventory = manifest['files']
+    tree = hashlib.sha256(json.dumps(inventory, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+    revision = manifest['revision']
+    if not SHA.fullmatch(revision) or manifest['tree_sha256'] != tree or release.name != 'release-' + revision + '-' + tree:
+        raise ValueError('invalid_candidate_identity')
+    web = release / 'web'
+    if web.is_symlink() or not web.is_dir():
+        raise ValueError('invalid_web_directory')
+    actual = set()
+    for p in web.rglob('*'):
+        if p.is_symlink():
+            raise ValueError('unexpected_symlink')
+        if p.is_file(): actual.add(p.relative_to(web).as_posix())
+    if actual != set(inventory) or 'index.html' not in actual:
+        raise ValueError('candidate_inventory_mismatch')
+    for name in actual:
+        with regular(web / name).open('rb') as stream:
+            if hashlib.file_digest(stream, 'sha256').hexdigest() != inventory[name]:
+                raise ValueError('candidate_digest_mismatch')
+    return manifest
+
+
+def promote(release, state=STATE):
+    # Only the unprivileged shared frontend pointer changes. Caddy and the
+    # application backend remain independently managed by their existing owners.
+    with (state / 'prepare.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        manifest = validate_candidate(release, state)
+        current = state / 'current'
+        if current.exists() and not current.is_symlink():
+            raise ValueError('unexpected_current_directory')
+        target = Path(release).name + '/web'
+        previous = os.readlink(current) if current.is_symlink() else None
+        if previous == target:
+            return {'ok': True, 'state': 'current', 'revision': manifest['revision'], 'tree_sha256': manifest['tree_sha256']}
+        with tempfile.TemporaryDirectory(prefix='.promote-', dir=state) as d:
+            staged = Path(d) / 'current'
+            staged.symlink_to(target)
+            os.replace(staged, current)
+        return {'ok': True, 'state': 'promoted', 'revision': manifest['revision'], 'tree_sha256': manifest['tree_sha256'], 'previous': previous, 'current': target}
+
+
 if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--promote", type=Path)
+    args = parser.parse_args()
     try:
-        result = prepare()
+        result = promote(args.promote) if args.promote else prepare()
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         result = {'ok': False, 'state': 'preparation_failed', 'error': str(error)[:500]}
     print(json.dumps(result, sort_keys=True))
