@@ -188,9 +188,13 @@ def promote(release, state=STATE, repo=REPO):
         return {'ok': True, 'state': 'promoted', 'revision': manifest['revision'], 'tree_sha256': manifest['tree_sha256'], 'previous': previous, 'current': target}
 
 
-# This exact strategy document is not a frontend build input. Do not ignore
+# These exact independent backend/strategy files are not frontend build inputs. Do not ignore
 # Markdown generally: public participation terms are compiled with ?raw.
-NON_INPUTS = {'apps/platform/docs/LEPP_DATA_MIGRATION_STRATEGY.md'}
+NON_INPUTS = {
+    'apps/platform/docs/LEPP_DATA_MIGRATION_STRATEGY.md',
+    'apps/platform/fracta/civic-platform-server.mjs',
+    'apps/platform/scripts/civic-instance-api.test.mjs',
+}
 
 
 def frontend_current(repo, active, desired):

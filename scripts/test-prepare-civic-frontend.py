@@ -45,6 +45,8 @@ class ProjectionTest(unittest.TestCase):
         a, b = 'a' * 40, 'b' * 40
         self.assertTrue(prepare.frontend_current(None, a, a))
         for name, expected in [('apps/platform/docs/LEPP_DATA_MIGRATION_STRATEGY.md', True),
+                               ('apps/platform/fracta/civic-platform-server.mjs', True),
+                               ('apps/platform/scripts/civic-instance-api.test.mjs', True),
                                ('apps/platform/public/docs/civic-public-participation-v1.md', False)]:
             with patch.object(prepare, 'run', side_effect=[None, subprocess.CompletedProcess([], 0, (name+'\0').encode())]):
                 self.assertEqual(prepare.frontend_current(None, a, b), expected)
