@@ -18,7 +18,7 @@ visibility: public
 lifecycle_state: active
 language: en
 date: "2026-11-23"
-last_modified_at: "2026-12-28"
+last_modified_at: "2026-12-31"
 license: CC BY-SA 4.0
 affiliation: Institut Mariani / C.O.R.S.I.C.A., 1 cours Paoli, F-20250 Corte, Corsica
 update_policy: UP-DEFAULT-REVIEWED
@@ -27,6 +27,146 @@ update_policy: UP-DEFAULT-REVIEWED
 # Pinned runtime preflight and durable restart receipts
 
 Owning cognitive packet: [Operium #81](https://github.com/JeanHuguesRobert/operium/issues/81). Root causes were observed when deploying Cogentia CPKT-2026-011 on Fracta2.
+
+## Synthesis — 31 December 2026: from garbage collection to Living Code
+
+This is the end-of-year consolidation of the December Fracta2 lifecycle
+work. The dated sections below preserve the successive implementations;
+they are not all current operating recipes. The governing packets are
+[storage stewardship #82](https://github.com/JeanHuguesRobert/operium/issues/82)
+and [Super Agile convergence #87](https://github.com/JeanHuguesRobert/operium/issues/87).
+
+**Purpose.** Reduce the Principal's avoidable interventions and the cost of
+retaining reproducible technical incarnations. Preserve unique work, data,
+evidence and live dependencies; use Git history rather than keeping old
+release copies for ritual rollback. Bring an intended source change to an
+observed operational result, repair forward, and keep the evidence needed
+to understand interrupted acts.
+
+### What was obtained
+
+- **Convergence:** the existing ONA scheduler compares desired source with
+  the actual consumer, qualifies relevant installed dependencies, uses the
+  existing authorized restart route when needed, and observes the result.
+  A commit, a healthy endpoint and convergence are distinct observations.
+  Durable wake events and polling allow subsequent observations to satisfy
+  outstanding work without a new scheduler or one deployment per commit.
+- **Lifecycle:** published source equivalence, incoming references, actual
+  runtime roots and unique evidence determine eligibility, not age alone.
+  The npm resource shared independently of a release and later qualified
+  pnpm payloads reduce redundant dependency storage. Hard links mean that
+  apparent tree sizes are not estimates of actual reclaimed space.
+- **Interruptible maintenance:** a bounded qualification precedes the
+  protected plan acknowledgement. A qualified release is atomically
+  detached before recursive destruction, with durable intent and result.
+  A subsequent authorized request can reconcile a surviving collection
+  lock from the protected receipt and exact observed state, then resume a
+  detached inode through normal collection. It does not replay an old
+  deletion plan or restart a healthy service merely to clear the lock.
+- **Prevention:** Living Code now runs MCP, Consent and ONA from their
+  canonical checkouts. This replaces routine source-release creation for
+  these consumers, while retaining targeted restart qualification and
+  observable startup source/dependency/configuration. Static assets and
+  other materialized consumers still need their own lifecycle; their
+  copies are not automatically obsolete merely because source is current.
+
+### Concrete examples and evidence
+
+1. On 12 December a collection outlasted the protected deadline and left
+   deployment exclusion active. The owner reconciled the exact incident
+   at 20:44 UTC; the original receipt was preserved. The bounded scan,
+   explicit effect boundary and later atomic retirement address this
+   failure, rather than blindly removing the lock. See the [incident and
+   subsequent owner recovery](https://github.com/JeanHuguesRobert/operium/issues/82#issuecomment-7659500052)
+   and [verified resumption](https://github.com/JeanHuguesRobert/operium/issues/82#issuecomment-7659613079).
+2. On 16 December, the old ONA release 3b7f99a was actually removed through
+   the new atomic path, freeing 4,952,064 bytes in its measured batch.
+   The journal records plan, remove_intent, retired, removed and verified;
+   the protected result was deletion_verified. A separate disposable
+   fixture killed a worker with SIGKILL during destruction and resumed
+   the detached inode. See [production evidence and fixture
+   distinction](https://github.com/JeanHuguesRobert/operium/issues/82#issuecomment-7788018313).
+3. On 20 December, the owner installed the recovery module while preserving
+   the existing dispatcher (including the Living Book route) and all three
+   service policies. Real MCP and ONA phase-v2 scans succeeded, each
+   reporting the exact protocol and previous PID, zero removals and a
+   completed scan. No production crash was injected and no Living Book
+   publication was triggered as a test. See [activation evidence](https://github.com/JeanHuguesRobert/operium/issues/82#issuecomment-7881079732).
+4. As a normal use case, changing a module of Cogentia on main no longer
+   requires copying the entire application into a new release on Fracta2.
+   ONA observes the relevant source and installed resources, qualifies
+   them, and invokes a targeted restart if needed. A new test-only
+   manifest entry need not force a dependency installation when the
+   existing runtime is positively qualified. A failed preflight or
+   blocked synchronization remains an explicit repair obligation, not
+   a claim that the commit is already running.
+5. For a future interrupted removal, the difference between an intact
+   original directory, a detached inode and an absent directory is
+   observable. Reconciliation can release the protected exclusion once
+   the existing authority and actual state are established; unfinished
+   destruction is qualified on the next request. This is the intended
+   automatic recovery behavior, tested with fixtures and an independent
+   read-only observation of a real removed directory; the full recovery
+   after a production broker crash has not been deliberately exercised.
+
+### Observed position, 31 December 2026, approximately 21:08 UTC
+
+Summing terminal verified collection journals, not directory apparent
+sizes or estimated savings:
+
+| Target | Verified batch journals | Releases removed | Sum of measured free-byte deltas | SHA-named directories remaining |
+| --- | ---: | ---: | ---: | ---: |
+| MCP | 144 | 310 | 11,739,262,976 | 22 |
+| ONA | 16 | 38 | 192,548,864 | 1 |
+| Total | 160 | 348 | 11,931,811,840 | 23 |
+
+No pending detached directory or nonterminal journal was found in the
+inspected collection namespaces. The sum is approximately 11.11 GiB
+recovered by these batches over time, not the current free space or a
+controlled attribution of every concurrent filesystem allocation. Disk
+free space was 5.8 GiB (87% occupied), compared with 4.8 GiB (90%) at
+the 20 December checkpoint. Other workloads continue to consume storage.
+Do not infer that the 23 residual directories are all removable.
+
+Effective systemd roots were the canonical Cogentia checkout for MCP
+and Consent and the canonical Operium checkout for ONA. All four
+loopback health probes were positive, and ONA reported
+configuration_at_startup.jobs_enabled=true. The installed protected
+service-deploy module matched the current canonical source digest
+80cf7476abdde0851e7dcc3e0c2abab30a7bd023a2a8b1420b6c709264657acd.
+This is a material architectural improvement over the 20 December
+pinned-release state, not proof that every latest commit is loaded.
+The latest inspected MCP convergence completion at 21:07 UTC reported
+source_sync_blocked on Cogentia; preceding observations reported failed
+release preflight. Concurrent source changes and the actual failure
+must be reconciled in #87; their cause was not investigated in this
+documentation pass. Last historical collection observations are dated
+22 December, not live scans for 31 December.
+
+### Remaining work and reusable principle
+
+The observed defect of irreversible global exclusion after a bounded
+collection interruption has a deployed recovery route, with the
+qualification frontier stated above. The narrow crash window before the
+first durable receipt, legacy ambiguous locks and general deployment or
+restart interruption remain separate reconciliation cases; do not
+assume those are solved by retirement. Continue #82 for the residual
+historical dependencies, unique WIP and storage pressure, and #87/#93
+for convergence and lifecycle of remaining frontend materializations.
+Prefer removing causes of unnecessary copies over elaborating a collector
+for copies that no longer need to exist.
+
+The transferable pattern is **intent → qualified action → observed effect
+→ durable receipt → reconciliation**. It supports the Principal's Super
+Agile and Autonomy of Capacity goals: routine work proceeds within the
+existing mandate, while uncertainty becomes explicit repair work rather
+than an unexplained demand for human intervention. Retain the useful
+proof and unique information, not every reproducible incarnation.
+
+Editorial credit: this dated consolidation was drafted by ChatGPT under
+Jean Hugues Noël Robert's direction, from the jointly conducted work,
+repository history and actual Fracta2 observations. The underlying
+operational receipts and tests remain the evidence, not this synthesis.
 
 ## 1. Test the actual dependency boundary
 
