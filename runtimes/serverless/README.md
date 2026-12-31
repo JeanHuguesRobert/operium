@@ -47,6 +47,10 @@ node --test runtimes/serverless/*.test.js
 /home/ubuntu/.local/lib/node_modules/deno/deno test --no-check runtimes/serverless/*.test.ts
 ```
 
+## Placement actuel et intention architecturale (2026-12-31)
+
+FractaFunction est une réalisation du [Compute Fabric](https://github.com/JeanHuguesRobert/barons-Mariani/blob/main/research/the_network_is_the_learning_computer.md), non une dépendance à un fournisseur serverless. L'exécution résidente sur Fracta2 et l'exécution à la demande sur un autre substrat qualifié peuvent partager le contrat métier Web ; les adaptations restent propres à l'hôte. Serverless/FaaS n'épuise pas le Calcul Distribué, qui comprend aussi les programmes non HTTP, workers persistants et ressources intermittentes. En Mode Super Agile et Lean, privilégier Fracta2 pour le service courant, sans fermer les autres possibilités de placement. Au 31 décembre 2026, `fractafunction-jhn-preview.service` et `fractafunction-jhn-deno.service` sont observés actifs, et `https://jhn.baronsmariani.org/` répond HTTP 200 sur Fracta2. Cela atteste le chemin courant, non la qualification de toutes les fonctions ni de tous les fournisseurs. Les sections datées ci-dessous conservent leurs observations historiques.
+
 ## Recette de 2026-11-10 : deux fonctions JHN réelles, sans exposition publique
 
 Les pilotes de Fracta2 n'inventent aucune fonction métier :
