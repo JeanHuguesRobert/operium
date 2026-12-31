@@ -10,16 +10,11 @@
 	handle @platform_api {
 		reverse_proxy 127.0.0.1:8893
 	}
-	# Each actual situated API handler reports its own availability. Do not
-	# route unrelated legacy endpoints into the shared backend.
-	@civic_api path /api/consultations /api/consultations/* /api/propositions /api/propositions/* /api/tally/* /api/civic/portfolio /api/ophelia /api/chat-stream
-	handle @civic_api {
-		reverse_proxy 127.0.0.1:8893
-	}
-	# Unknown API paths do not fall through to the SPA.
-	@unopened_api path /api/* /.netlify/*
-	handle @unopened_api {
-		respond "Civic API not yet available" 503
+	# Platform owns dispatch and authorization. Legacy Netlify endpoints are
+	# not mounted; unknown API routes are answered by Platform, never the SPA.
+	@legacy_api path /.netlify/*
+	handle @legacy_api {
+		respond "Not found" 404
 	}
 	@assets path_regexp civic_assets ^/(?:assets/[A-Za-z0-9_.-]+\.(?:js|css|png|jpg|jpeg|svg|webp|woff|woff2|ttf)|images/(?:favicon\.svg|og-image\.png))$
 	handle @assets {
