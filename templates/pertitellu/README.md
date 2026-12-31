@@ -23,6 +23,20 @@ review:
 
 # Pertitellu Corte / LePP Fracta Preview
 
+## État effectif — 31 décembre 2026, 11:40 UTC
+
+La Platform Vivante commune est publiée sur les deux origines HTTPS,
+avec identités distinctes. Le fragment effectivement chargé est
+`Caddyfile.civic-platform-https.fragment` (SHA-256
+`18cb680f892417e2ac373e73d0036b3baf84585a7eb0d3a2f07b2a7a690b4229`).
+La bascule a été exécutée par le chemin Super canonique, sous mandat v15,
+et vérifiée en HTTPS. Le worker ONA civique existant converge le backend
+et le bundle commun depuis `main`. Les catalogues publics consultations et
+propositions fonctionnent ; le portefeuille reste indisponible (503).
+Les archives Corte (41 PDF) sont à `/archives`, le Wiki Git reste à `/wiki` ;
+le domaine national ne sert pas les archives de Corte. Les anciennes étapes
+preview ci-dessous sont historiques, ne pas les réexécuter. Voir #93.
+
 ## Actualisation du 29 décembre 2026
 
 Le service commun utilise Node (le runtime Fracta2 disponible), depuis le

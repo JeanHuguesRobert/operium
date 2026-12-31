@@ -119,16 +119,20 @@ is confirmed.
 
 #### pertitellu-baronsmariani-org
 
-Public HTTPS, exact Corte identity, documentary landing and read-only Wiki
-verified on 2026-12-29 after owner activation. The public-web inventory now
-checks the landing, Wiki, health and identity. See [Operium #93](https://github.com/JeanHuguesRobert/operium/issues/93).
+Public HTTPS and exact Corte identity verified. On 2026-12-31, the common
+Inseme Platform was activated on this host and the distinct national host.
+The documentary landing remains available at `/archives` and the read-only
+Git Wiki at `/wiki`. Public consultations and propositions APIs respond 200.
+The public-web inventory checks the actual SPA, archives, Wiki, health,
+identity and public catalogs. See [Operium #93](https://github.com/JeanHuguesRobert/operium/issues/93).
 
 #### lepp-baronsmariani-org
 
-Public DNS, HTTPS, national landing and distinct national identity verified
-on 2026-12-29. No Corte Wiki is served on this host. The public-web inventory
-checks landing, health and exact identity. Civic writes are not yet qualified.
-See [Operium #93](https://github.com/JeanHuguesRobert/operium/issues/93).
+Public DNS and HTTPS, the common Platform frontend and distinct national
+identity verified on 2026-12-31. Corte's archives are not served here.
+Consultations and propositions catalogs respond 200; no Corte proposition
+is exposed through the national API. Civic write workflows are qualified
+independently. See [Operium #93](https://github.com/JeanHuguesRobert/operium/issues/93).
 
 #### autonomia-baronsmariani-org
 

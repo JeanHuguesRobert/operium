@@ -164,7 +164,17 @@
     },
     "https://pertitellu.baronsmariani.org/": {
       "status": 200,
-      "contains": "href=\"/wiki\""
+      "contains": "id=\"root\""
+    },
+    "https://pertitellu.baronsmariani.org/archives": {
+      "status": 200,
+      "contains": "PDF"
+    },
+    "https://pertitellu.baronsmariani.org/api/consultations": {
+      "status": 200
+    },
+    "https://pertitellu.baronsmariani.org/api/propositions": {
+      "status": 200
     },
     "https://pertitellu.baronsmariani.org/wiki": {
       "status": 200,
@@ -187,7 +197,16 @@
     },
     "https://lepp.baronsmariani.org/": {
       "status": 200,
-      "contains": "Instance nationale"
+      "contains": "id=\"root\""
+    },
+    "https://lepp.baronsmariani.org/archives": {
+      "status": 404
+    },
+    "https://lepp.baronsmariani.org/api/consultations": {
+      "status": 200
+    },
+    "https://lepp.baronsmariani.org/api/propositions": {
+      "status": 200
     },
     "https://lepp.baronsmariani.org/api/instance": {
       "status": 200,
