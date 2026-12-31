@@ -244,7 +244,7 @@ def converge(repo=REPO, state=STATE):
         else:
             prepared = prepare(repo, state)
             if prepared['state'] != 'candidate_prepared':
-                return prepared
+                return {**prepared, 'ok': False}
             release = Path(prepared['release'])
         promoted = promote(release, state, repo)
         if not promoted['ok']:
