@@ -6,6 +6,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {openNodeMemoryDb} from "../lib/node-agent/db.js";
 import {recordCiObservation,projectCiAnomalies} from "../lib/node-agent/ci-anomalies.js";
+import {recordCapabilityEvidence} from "../lib/node-agent/capability-episode-memory.js";
 import {runTtlSweeper} from "../lib/node-agent/ttl-sweeper.js";
 import {createOnaHttpServer} from "../lib/node-agent/http-server.js";
 import {syncScheduledJobs,createJobScheduler,listScheduledJobs} from "../lib/node-agent/job-scheduler.js";
@@ -52,7 +53,20 @@ test("loopback read-only NASA route rejects browser Origin and writes",async()=>
  const url="http://127.0.0.1:"+server.address().port+"/node/fbf";
  try{
   const response=await fetch(url);assert.equal(response.status,200);
-  assert.equal((await response.json()).schema,"operium.fbf-ci-view/v1");
+  const empty=await response.json();
+  assert.equal(empty.schema,"operium.fbf-ci-view/v1");
+  assert.equal(empty.capabilities.state,"not_observed");
+  assert.equal(empty.capabilities.coverage,"unknown");
+  const scope={node:"resource://fracta2",service:"guide",profile:"fractavolta",capability:"synthesis",policy:"legacy-guide"};
+  const evidence={schema:"operium.capability-evidence/v1",id:"fixture-failure",scope,at:stamp,result:"negative",expectation:"nominal",origin:"ordinary",evidence_ref:"fixture:failure",reason:"provider_unavailable"};
+  recordCapabilityEvidence(db,[evidence],{now:stamp});
+  const observed=(await (await fetch(url)).json()).capabilities;
+  assert.equal(observed.observation_count,1);
+  assert.equal(observed.open_count,1);
+  assert.equal(observed.episodes[0].last_failure_at,new Date(stamp).toISOString());
+  assert.equal(observed.episodes[0].cause_resolution,"not_attested");
+  assert.equal(observed.scopes[0].operational_state,"open");
+  assert.equal(JSON.stringify(observed).includes("fixture:failure"),false);
   assert.equal((await fetch(url,{headers:{Origin:"https://other.example"}})).status,403);
   assert.equal((await fetch(url,{method:"POST"})).status,405);
  }finally{await new Promise(ok=>server.close(ok));db.close();}
