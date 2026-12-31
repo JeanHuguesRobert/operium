@@ -1,4 +1,4 @@
-# Candidate direct HTTPS edge on Fracta2. Not an active vhost.
+# Direct HTTPS edge on Fracta2; the application listener stays on loopback.
 http://id.acorsica.org {
 	redir https://id.acorsica.org{uri} 308
 }

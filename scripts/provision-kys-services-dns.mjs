@@ -2,7 +2,7 @@
 /**
  * Idempotent Cloudflare DNS-only CNAME provisioning for a FIXED allowlist.
  * No secret is printed. Default is read-only; --apply is explicit.
- * --site=services (default; backward-compatible), --site=museum, --site=orta, --site=cogentia, --site=corti, --site=2038, --site=pertitellu, --site=lepp, --site=corpus, --site=memoires or --site=oleole.
+ * --site=id, or --site=services (default; backward-compatible), --site=museum, --site=orta, --site=cogentia, --site=corti, --site=2038, --site=pertitellu, --site=lepp, --site=corpus, --site=memoires or --site=oleole.
  * Run on the authorized operator workstation with CLOUDFLARE_API_TOKEN set,
  * or CLOUDFLARE_API_KEY (with CLOUDFLARE_EMAIL only for legacy global-key auth).
  * CLI availability and token access do not supply COP effect authorization.
@@ -10,6 +10,7 @@
 import process from 'node:process'
 
 const SITES = Object.freeze({
+  id: Object.freeze({ zone: 'acorsica.org', name: 'id.acorsica.org', target: 'fracta.fractavolta.com' }),
   services: Object.freeze({ zone: 'acorsica.org', name: 'services.acorsica.org', target: 'fracta.fractavolta.com' }),
   corpus: Object.freeze({ zone: 'fractavolta.com', name: 'corpus.fractavolta.com', target: 'fracta.fractavolta.com' }),
   cogentia: Object.freeze({ zone: 'acorsica.org', name: 'cogentia.acorsica.org', target: 'fracta.fractavolta.com' }),
@@ -25,7 +26,7 @@ const SITES = Object.freeze({
 const argv = process.argv.slice(2)
 const selectors = argv.filter(arg => arg.startsWith('--site='))
 if (selectors.length > 1 || argv.some(arg => !['--apply','--migrate'].includes(arg) && !arg.startsWith('--site='))) {
-  console.error('Usage: provision-kys-services-dns.mjs [--site=services|--site=museum|--site=orta|--site=cogentia|--site=corti|--site=2038|--site=pertitellu|--site=lepp|--site=corpus|--site=memoires|--site=oleole] [--apply]')
+  console.error('Usage: provision-kys-services-dns.mjs [--site=id|services|--site=museum|--site=orta|--site=cogentia|--site=corti|--site=2038|--site=pertitellu|--site=lepp|--site=corpus|--site=memoires|--site=oleole] [--apply]')
   process.exit(2)
 }
 const selected = selectors[0]?.slice('--site='.length) || 'services'
