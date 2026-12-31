@@ -1,5 +1,5 @@
 # #93: one Platform SPA release, two independently resolved civic origins.
-# Candidate for promotion after #59's situated navigation/availability check.
+# Living Platform ingress. No global preview or application-wide qualification gate.
 (civic_platform_shared) {
 	encode zstd gzip
 	header {
@@ -10,8 +10,13 @@
 	handle @identity {
 		reverse_proxy 127.0.0.1:8893
 	}
-	# Only the independently qualified API mounts are admitted above. Do not
-	# make a legacy Netlify/SPA route look like a functioning backend.
+	# Each actual situated API handler reports its own availability. Do not
+	# route unrelated legacy endpoints into the shared backend.
+	@civic_api path /api/consultations /api/consultations/* /api/propositions /api/propositions/* /api/tally/* /api/civic/portfolio /api/ophelia /api/chat-stream
+	handle @civic_api {
+		reverse_proxy 127.0.0.1:8893
+	}
+	# Unknown API paths do not fall through to the SPA.
 	@unopened_api path /api/* /.netlify/*
 	handle @unopened_api {
 		respond "Civic API not yet available" 503
