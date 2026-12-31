@@ -28,13 +28,13 @@ install -m 0644 "$stage/candidate.caddy" "$stage/edge/pertitellu-tls.caddy"
 sed "s|/etc/caddy/fracta2-edge-https/|$stage/edge/|g" /etc/caddy/Caddyfile > "$stage/Caddyfile"
 caddy validate --config "$stage/Caddyfile" --adapter caddyfile
 [[ $(sha256sum "$live" | cut -d' ' -f1) == "$old" ]] || { echo 'Live edge changed during validation' >&2; exit 3; }
-cp -a "$live" "$stage/previous.caddy"
-changed=0
-rollback(){ if [[ $changed == 1 ]]; then install -m 0644 "$stage/previous.caddy" "$live"; systemctl reload caddy; echo 'Previous civic edge restored after failed technical activation' >&2; fi; }
+# Forward-only: preserve the observed error, never reinstall a previous edge.
 if [[ $old != "$digest" ]]; then
-  install -m 0644 "$stage/candidate.caddy" "$live"; changed=1
-  if ! caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile || ! systemctl reload caddy; then rollback; exit 5; fi
+  install -m 0644 "$stage/candidate.caddy" "$live"
 fi
+# Reload even when the file is already installed: a prior reload may have failed.
+caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile || { echo "CIVIC_PLATFORM_EDGE_FAILED edge=$digest validation" >&2; exit 5; }
+systemctl reload caddy || { echo "CIVIC_PLATFORM_EDGE_FAILED edge=$digest reload" >&2; exit 5; }
 verify(){
   local base=$1 uid=$2 actual
   actual=$(curl -fsS --max-time 12 "$base/profile" | sha256sum | cut -d' ' -f1) || return 1
@@ -43,8 +43,8 @@ verify(){
   [[ $actual == "$asset_sha" ]] || return 1
   curl -fsS --max-time 12 "$base/api/instance" | python3 -c 'import json,sys; assert json.load(sys.stdin)["instanceId"]==sys.argv[1]' "$uid" || return 1
 }
-if ! verify https://pertitellu.baronsmariani.org 00000000-0000-0000-0000-000000000010 || ! verify https://lepp.baronsmariani.org 56cc64dd-56a9-452d-8bac-d0fdd8b179e7; then rollback; exit 6; fi
-if ! curl -fsS --max-time 12 https://pertitellu.baronsmariani.org/archives | grep 'PDF' >/dev/null; then rollback; exit 7; fi
-if ! curl -fsS --max-time 12 https://pertitellu.baronsmariani.org/wiki | grep 'Wiki de Corte' >/dev/null; then rollback; exit 7; fi
-[[ $(curl -sS --max-time 12 -o /dev/null -w '%{http_code}' https://lepp.baronsmariani.org/archives) == 404 ]] || { rollback; exit 7; }
+if ! verify https://pertitellu.baronsmariani.org 00000000-0000-0000-0000-000000000010 || ! verify https://lepp.baronsmariani.org 56cc64dd-56a9-452d-8bac-d0fdd8b179e7; then echo "CIVIC_PLATFORM_EDGE_FAILED edge=$digest public_identity_or_bundle" >&2; exit 6; fi
+if ! curl -fsS --max-time 12 https://pertitellu.baronsmariani.org/archives | grep 'PDF' >/dev/null; then echo "CIVIC_PLATFORM_EDGE_FAILED edge=$digest archive_or_wiki" >&2; exit 7; fi
+if ! curl -fsS --max-time 12 https://pertitellu.baronsmariani.org/wiki | grep 'Wiki de Corte' >/dev/null; then echo "CIVIC_PLATFORM_EDGE_FAILED edge=$digest archive_or_wiki" >&2; exit 7; fi
+[[ $(curl -sS --max-time 12 -o /dev/null -w '%{http_code}' https://lepp.baronsmariani.org/archives) == 404 ]] || { echo "CIVIC_PLATFORM_EDGE_FAILED edge=$digest archive_scope" >&2; exit 7; }
 printf 'CIVIC_PLATFORM_EDGE_VERIFIED edge=%s index=%s asset=%s\n' "$digest" "$index_sha" "$asset_sha"

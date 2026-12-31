@@ -963,7 +963,12 @@ export async function runScheduledHeartbeat(){
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  const args=process.argv.slice(2);
  if(args.length===1&&['--civic','--recover-civic'].includes(args[0])){
-  try{const detail=await reconcileCivic({recoverUnknownStartup:args[0]==='--recover-civic'});console.log(JSON.stringify({ok:detail.ok,exitCode:detail.ok?0:1,detail}));process.exitCode=detail.ok?0:1;}
+  try{const detail=await reconcileCivic({recoverUnknownStartup:args[0]==='--recover-civic'});
+   // One existing ONA civic worker, two independently observed consumers of main.
+   // A frontend failure must not undo or obscure successful backend convergence.
+   try{detail.frontend=JSON.parse(run('python3',['-B',fileURLToPath(new URL('./prepare-civic-frontend.py',import.meta.url)),'--converge'],{timeout:115000}));}
+   catch(e){try{detail.frontend=JSON.parse(String(e.stdout||''));}catch{detail.frontend={ok:false,state:'frontend_worker_interrupted'};}}
+   const ok=detail.ok&&detail.frontend.ok===true;console.log(JSON.stringify({ok,exitCode:ok?0:1,detail}));process.exitCode=ok?0:1;}
   catch(e){const r=convergenceException(e);console.log(JSON.stringify(r));process.exitCode=r.exitCode;}
  }else if(args[0]==='--deploy-ona'&&(args.length===1||(args.length===2&&args[1]==='--qualify-current-baseline'))){
   try{const r=await reconcileOna({requalifyInstalledBaseline:args.length===2});console.log(JSON.stringify(r));process.exitCode=r.ok?0:1;}

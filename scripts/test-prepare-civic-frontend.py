@@ -1,6 +1,8 @@
 import importlib.util
 from pathlib import Path
 import tempfile
+import subprocess
+from unittest.mock import patch
 import unittest
 
 spec = importlib.util.spec_from_file_location('prepare', Path(__file__).parent / 'ops/prepare-civic-frontend.py')
@@ -37,6 +39,15 @@ class ProjectionTest(unittest.TestCase):
             (root / 'assets/index-test.js').unlink()
             with self.assertRaisesRegex(ValueError, 'missing_referenced_asset'):
                 prepare.project_frontend(root, Path(directory) / 'target')
+
+
+    def test_only_exact_non_input_delta_avoids_build(self):
+        a, b = 'a' * 40, 'b' * 40
+        self.assertTrue(prepare.frontend_current(None, a, a))
+        for name, expected in [('apps/platform/docs/LEPP_DATA_MIGRATION_STRATEGY.md', True),
+                               ('apps/platform/public/docs/civic-public-participation-v1.md', False)]:
+            with patch.object(prepare, 'run', side_effect=[None, subprocess.CompletedProcess([], 0, (name+'\0').encode())]):
+                self.assertEqual(prepare.frontend_current(None, a, b), expected)
 
 
 if __name__ == '__main__':

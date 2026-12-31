@@ -156,3 +156,19 @@ rules in Caddy. Legacy Netlify endpoints remain unmapped. `prepare-civic-fronten
 unprivileged `current` pointer; this is independent of the one-time owner
 edge change. A pointer update is not evidence of public activation until
 HTTPS serves that bundle on both origins.
+
+### 31 December — one mainline and forward repair
+
+The shared web directory is a derived materialization of published Inseme
+`main`, not a separate release line. The existing civic ONA worker now
+observes and converges the frontend as well as the backend (`--converge` on
+its existing build helper). A change in main triggers a new build when it
+changes inputs; the exact historical migration-strategy document alone
+is not an input. Do not ignore Markdown generally: legal text is compiled.
+Both public origins must actually serve the current materialization and
+identity before the frontend can report convergence. Missing activation
+is not a reason to rebuild the same materialization on every tick.
+The one-time edge operation validates the complete configuration and
+reports failure for forward repair, without reinstalling old configuration.
+Retire unused reproducible previous materializations after checking current
+consumers and concurrent work; do not retain them as rollback reserves.

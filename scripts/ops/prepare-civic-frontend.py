@@ -16,6 +16,8 @@ import re
 import shutil
 import subprocess
 import tempfile
+import urllib.request
+import urllib.error
 
 REPO = Path('/srv/cogentia/repos/inseme')
 STATE = Path('/srv/cogentia/releases/civic-frontend')
@@ -164,12 +166,14 @@ def validate_candidate(release, state=STATE):
     return manifest
 
 
-def promote(release, state=STATE):
+def promote(release, state=STATE, repo=REPO):
     # Only the unprivileged shared frontend pointer changes. Caddy and the
     # application backend remain independently managed by their existing owners.
     with (state / 'prepare.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         manifest = validate_candidate(release, state)
+        if manifest['revision'] != remote_head(repo):
+            return {'ok': False, 'state': 'source_advanced', 'revision': manifest['revision']}
         current = state / 'current'
         if current.exists() and not current.is_symlink():
             raise ValueError('unexpected_current_directory')
@@ -184,12 +188,86 @@ def promote(release, state=STATE):
         return {'ok': True, 'state': 'promoted', 'revision': manifest['revision'], 'tree_sha256': manifest['tree_sha256'], 'previous': previous, 'current': target}
 
 
+# This exact strategy document is not a frontend build input. Do not ignore
+# Markdown generally: public participation terms are compiled with ?raw.
+NON_INPUTS = {'apps/platform/docs/LEPP_DATA_MIGRATION_STRATEGY.md'}
+
+
+def frontend_current(repo, active, desired):
+    if active == desired:
+        return True
+    if not SHA.fullmatch(active) or not SHA.fullmatch(desired):
+        return False
+    try:
+        run(['git', 'merge-base', '--is-ancestor', active, desired], cwd=repo)
+        changed = run(['git', 'diff', '--name-only', '-z', active, desired], cwd=repo,
+                      stdout=subprocess.PIPE).stdout.decode().split('\0')
+        return set(filter(None, changed)) <= NON_INPUTS
+    except subprocess.SubprocessError:
+        return False
+
+
+def observe_public(manifest):
+    entry = next((name for name in manifest['files'] if name.startswith('assets/index-') and name.endswith('.js')), None)
+    if not entry:
+        raise ValueError('missing_frontend_entry_asset')
+    origins = [('pertitellu.baronsmariani.org', '00000000-0000-0000-0000-000000000010'),
+               ('lepp.baronsmariani.org', '56cc64dd-56a9-452d-8bac-d0fdd8b179e7')]
+    result = []
+    for host, uid in origins:
+        try:
+            def read(url):
+                with urllib.request.urlopen('https://' + host + url, timeout=8) as response:
+                    return response.read()
+            index_ok = hashlib.sha256(read('/profile')).hexdigest() == manifest['files']['index.html']
+            asset_ok = index_ok and hashlib.sha256(read('/' + entry)).hexdigest() == manifest['files'][entry]
+            identity_ok = json.loads(read('/api/instance'))['instanceId'] == uid
+            result.append({'host': host, 'index': index_ok, 'asset': asset_ok, 'identity': identity_ok})
+        except (OSError, ValueError, KeyError) as error:
+            result.append({'host': host, 'error': type(error).__name__})
+    return result
+
+
+def converge(repo=REPO, state=STATE):
+    desired = remote_head(repo)
+    current = state / 'current'
+    manifest = None
+    if current.is_symlink():
+        active = current.resolve().parent
+        manifest = validate_candidate(active, state)
+    if manifest is None or not frontend_current(repo, manifest['revision'], desired):
+        # Reuse a candidate of the current published main, not a historical line.
+        candidates = sorted(state.glob('release-' + desired + '-*'))
+        if len(candidates) == 1:
+            release = candidates[0]
+            validate_candidate(release, state)
+        else:
+            prepared = prepare(repo, state)
+            if prepared['state'] != 'candidate_prepared':
+                return prepared
+            release = Path(prepared['release'])
+        promoted = promote(release, state, repo)
+        if not promoted['ok']:
+            return promoted
+        manifest = validate_candidate(release, state)
+    public = observe_public(manifest)
+    observed = all(row.get('index') and row.get('asset') and row.get('identity') for row in public)
+    desired = remote_head(repo)
+    fresh = frontend_current(repo, manifest['revision'], desired)
+    ok = observed and fresh
+    return {'ok': ok, 'state': 'current' if ok else 'source_advanced' if not fresh else 'public_frontend_not_observed',
+            'desired': desired, 'materialized': manifest['revision'], 'tree_sha256': manifest['tree_sha256'],
+            'public': public}
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument("--promote", type=Path)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--promote", type=Path)
+    mode.add_argument("--converge", action="store_true")
     args = parser.parse_args()
     try:
-        result = promote(args.promote) if args.promote else prepare()
+        result = converge() if args.converge else promote(args.promote) if args.promote else prepare()
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         result = {'ok': False, 'state': 'preparation_failed', 'error': str(error)[:500]}
     print(json.dumps(result, sort_keys=True))
