@@ -93,7 +93,7 @@ Environment=COGENTIA_MCP_JHN_TOKEN=<from vault / guide.env — never commit>
 Deploy (app tree on node):
 
 ```bash
-ssh fracta
+ssh fracta2
 cd /srv/cogentia/repos/cogentia && git pull --ff-only origin main
 sudo systemctl restart cogentia.service mcp-cogentia.service
 # Optional: keep Inseme checkout aligned (hub catalog; not a systemd unit)
@@ -102,4 +102,4 @@ sudo systemctl restart cogentia.service mcp-cogentia.service
 
 Post-deploy smoke and catalog invariants: [mcp-capability-surface.md](mcp-capability-surface.md).
 
-**Later (not initial):** Netlify Edge (Deno) adapter — same MCP contract, edge-side projection; Fracta remains daemon home. See cogentia `docs/cogentia-js-mcp-agent-path.md` § Deployment topology.
+**Portable deployment:** Fracta2 is the current principal daemon host. A qualified edge/serverless adapter may expose the same MCP contract on another Compute Fabric locality when useful; Netlify is one historical/optional profile. See cogentia `docs/cogentia-js-mcp-agent-path.md` § Deployment topology and [FractaFunction](../runtimes/serverless/README.md).

@@ -1,5 +1,7 @@
 # JHN migration: FractaFunction staged integration and controlled cutover
 
+**Current placement note (2026-12-31).** The dated migration steps below are historical evidence, not instructions to repeat the cutover. JHN now runs on Fracta2/Caddy with the resident Node.js and Deno FractaFunction services. The former Netlify DNS fallback is not the ordinary recovery path: apply the current [Super Agile forward-repair policy](https://github.com/JeanHuguesRobert/cogentia/blob/main/instructions/AGENTS.policy-engineering.md). Preserve function portability; use the [FractaFunction runtime documentation](../README.md) and live Operium observations for current qualification.
+
 ## Verified locally on Fracta2 (2026-11-10)
 
 - The built JHN SPA (`apps/platform/dist`) serves `/cop/consent/:id` with the
