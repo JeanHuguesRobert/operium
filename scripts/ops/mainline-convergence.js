@@ -345,6 +345,25 @@ export function copCoreTestOnlyManifestChange(before,after){
 export function cogentiaRoutingTestOnlyManifestChange(before,after){
  return testScriptOnlyManifestChange(before,after,'test:continuation-routing-core');
 }
+// Existing test commands can evolve without changing package dependencies.
+// Unlike the narrow routing-test exemption, this selects positive verification
+// of the installed pnpm graph and the normal application preflight.
+export function cogentiaTestCommandsOnlyManifestChange(before,after){
+ try{
+  const a=JSON.parse(before),b=JSON.parse(after);
+  if(![a,b].every(v=>v&&v.scripts&&typeof v.scripts==='object'&&!Array.isArray(v.scripts)))return false;
+  const keys=Object.keys(a.scripts);
+  if(!isDeepStrictEqual(keys.sort(),Object.keys(b.scripts).sort()))return false;
+  let changed=false;
+  for(const key of keys){
+   if(a.scripts[key]===b.scripts[key])continue;
+   if(!/^(?:test|test:[a-z0-9-]+(?::[a-z0-9-]+)*)$/.test(key)||
+      ![a.scripts[key],b.scripts[key]].every(v=>typeof v==='string'&&v.trim()))return false;
+   delete a.scripts[key];delete b.scripts[key];changed=true;
+  }
+  return changed&&isDeepStrictEqual(a,b);
+ }catch{return false;}
+}
 // Historical compiler scripts are not the experimental JS runtime used by
 // MCP/ONA. Preserve all other package semantics, including lifecycle scripts.
 // This is only an eligibility test for a positive installed-resource proof.
@@ -433,7 +452,7 @@ export function appBuildScriptAdditionsOnlyManifestChange(before,after){
 const oleoleBuildManifest='apps/oleole/package.json';
 const oleoleBuildScript='apps/oleole/scripts/build-fracta-preview.js';
 const inoxExperimentalRoots=Object.freeze(['experiments/javascript-inox','tools/inox-image','package-lock.json']);
-export function livingPreparationKind(name,paths,{copCoreTestOnly=false,cogentiaRoutingTestOnly=false,inoxHistoricalBuildOnly=false,inoxDevelopmentOnly=false,oleoleBuildOnly=false,operiumTestOnly=false}={}){
+export function livingPreparationKind(name,paths,{copCoreTestOnly=false,cogentiaRoutingTestOnly=false,cogentiaTestCommandsOnly=false,inoxHistoricalBuildOnly=false,inoxDevelopmentOnly=false,oleoleBuildOnly=false,operiumTestOnly=false}={}){
  // The public standalone console has its own npm graph and static
  // build. Neither MCP, Consent nor ONA loads these two manifests.
  // Its dependency preparation belongs to the console, not this worker.
@@ -462,7 +481,7 @@ export function livingPreparationKind(name,paths,{copCoreTestOnly=false,cogentia
  // canonical installation. This is not permission to install packages.
  if(name==='Inox'&&inoxDevelopmentOnly&&paths.length===2&&
    paths.includes('package.json')&&paths.includes('package-lock.json'))return 'inox_dev_prepared';
- if(name==='cogentia'&&required.every(p=>p==='pnpm-lock.yaml'))return 'pnpm_prepared';
+ if(name==='cogentia'&&required.every(p=>p==='pnpm-lock.yaml'||(p==='package.json'&&cogentiaTestCommandsOnly)))return 'pnpm_prepared';
  return name==='inseme'&&required.every(p=>
   /^packages\/cop-core\/(?:src|bin|test)\//.test(p)&&
   !/(^|\/)(package\.json|[^/]*lock\.(json|yaml|yml)|deno\.lock|pnpm-workspace\.yaml|\.npmrc|\.pnpmfile\.cjs|tsconfig[^/]*\.json)$/.test(p))
@@ -690,6 +709,9 @@ export function preparationForRevision(name,from,to,consumer){
  const cogentiaRoutingTestOnly=name==='cogentia'&&paths.includes('package.json')&&cogentiaRoutingTestOnlyManifestChange(
    run('git',['-C',repo,'show',from+':package.json']),
    run('git',['-C',repo,'show',to+':package.json']));
+ const cogentiaTestCommandsOnly=name==='cogentia'&&paths.includes('package.json')&&cogentiaTestCommandsOnlyManifestChange(
+   run('git',['-C',repo,'show',from+':package.json']),
+   run('git',['-C',repo,'show',to+':package.json']));
  let inoxHistoricalBuildOnly=false;
  if(name==='Inox'&&['mcp','consent','ona'].includes(consumer)&&paths.includes('package.json')&&
    (inoxHistoricalBuildOnlyManifestChange(run('git',['-C',repo,'show',from+':package.json']),
@@ -711,7 +733,7 @@ export function preparationForRevision(name,from,to,consumer){
  const operiumTestOnly=name==='operium'&&paths.includes('package.json')&&
    operiumNativeTestAdditionsOnlyManifestChange(run('git',['-C',repo,'show',from+':package.json']),
      run('git',['-C',repo,'show',to+':package.json']));
- return livingPreparationKind(name,paths,{copCoreTestOnly,cogentiaRoutingTestOnly,inoxHistoricalBuildOnly,inoxDevelopmentOnly,oleoleBuildOnly,operiumTestOnly});
+ return livingPreparationKind(name,paths,{copCoreTestOnly,cogentiaRoutingTestOnly,cogentiaTestCommandsOnly,inoxHistoricalBuildOnly,inoxDevelopmentOnly,oleoleBuildOnly,operiumTestOnly});
 }
 async function livingAdapters(target=livingTargets.mcp){
  const {observeMcpSources}=await import(pathToFileURL(path.join(canonicalMcp,'scripts/lib/mcp-source-observation.js')).href);

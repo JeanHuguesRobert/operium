@@ -649,3 +649,20 @@ test('civic convergence reuses single-source lifecycle and restarts only a quali
   assert.deepEqual(calls, ['advance','recover','public-failed'].includes(mode)?['preflight','restart']:['dependency','raced'].includes(mode)?['preflight']:[],mode);
  }
 });
+
+test('existing Cogentia test command changes select installed graph qualification, not an exemption',async()=>{
+ const {cogentiaTestCommandsOnlyManifestChange,livingPreparationKind}=await import('./ops/mainline-convergence.js');
+ const baseline={scripts:{test:"node old.js","test:host-dc":"node old-host.js","test:effect-grant":"node old-effect.js",postinstall:"node install.js",start:"node app.js"},dependencies:{foo:"1.0.0"}};
+ const updated={...baseline,scripts:{...baseline.scripts,test:"node new.js","test:host-dc":"node new-host.js","test:effect-grant":"node new-effect.js"}};
+ const classify=x=>cogentiaTestCommandsOnlyManifestChange(JSON.stringify(baseline),JSON.stringify(x));
+ assert.equal(classify(updated),true);
+ assert.equal(classify(baseline),false);
+ assert.equal(classify({...updated,dependencies:{foo:"2.0.0"}}),false);
+ assert.equal(classify({...updated,scripts:{...updated.scripts,postinstall:"node different.js"}}),false);
+ assert.equal(classify({...updated,scripts:{...updated.scripts,start:"node other.js"}}),false);
+ assert.equal(classify({...updated,scripts:{...updated.scripts,"test:new":"node new.js"}}),false);
+ const opt={cogentiaTestCommandsOnly:true};
+ assert.equal(livingPreparationKind("cogentia",["package.json"],opt),"pnpm_prepared");
+ assert.equal(livingPreparationKind("cogentia",["package.json","pnpm-lock.yaml"],opt),"pnpm_prepared");
+ assert.equal(livingPreparationKind("cogentia",["package.json","scripts/build-new.js"],opt),"unsupported");
+});
