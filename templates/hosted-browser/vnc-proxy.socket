@@ -1,9 +1,8 @@
 [Unit]
-Description=Public VNC Proxy Socket to Hosted Browser Node (:0 and :1)
+Description=Native VNC ingress for the hosted browser (IPv4 :5900)
 
 [Socket]
-ListenStream=5900
-ListenStream=5901
+ListenStream=0.0.0.0:5900
 
 [Install]
 WantedBy=sockets.target
