@@ -93,6 +93,110 @@ The root and first-level directories are owned by `ubuntu:ubuntu` with mode
 `/srv/sync` is a separate Syncthing-managed directory and must not be reused
 for this store.
 
+## New-download synchronization (Semantic Backup, phase 1)
+
+The [owning packet, #21](https://github.com/JeanHuguesRobert/operium/issues/21)
+separates the live hot/warm shared surface from the immutable shared store
+above. On 2027-01-02 a direct two-node Windows / hosted Linux topology was
+qualified without the original Fracta rendezvous node. Reuse Syncthing and the
+existing Tailscale mesh; do not introduce another synchronization service.
+
+### Provisioning and scope
+
+1. Resolve the effective Windows Downloads known folder, not an assumed
+   `%USERPROFILE%\Downloads`. For a hosted Linux browser, resolve its actual
+   download directory and service account. Create a new, empty child directory
+   (the deployment uses `Partagés`) on each machine. Do not move, import, or
+   synchronize the pre-existing download trees. A new folder ID is distinct
+   from any historical Syncthing folder.
+2. Reuse the existing Windows Syncthing device identity and configuration.
+   Install the corresponding upstream release on the Linux node; verify the
+   release asset digest before installation. The tested release was 2.2.0 on
+   Windows amd64 and Linux arm64. The Linux user installation uses
+   `~/.local/bin/syncthing`, an explicit private home at
+   `~/.local/state/syncthing`, and one `syncthing.service` user unit.
+3. Pair only the two intended device identities using explicit Tailscale TCP
+   addresses. On Linux, bind synchronization to its mesh address on port
+   22000 and its management API to loopback; disable discovery, relays and NAT
+   traversal. Use one new send/receive folder with identical ID on each side,
+   ignore cross-platform permissions, and make the Linux folder writable by
+   both the sync service and the hosted browser account (dedicated group,
+   setgid directory). Keep configuration keys and device identities private.
+4. Install matching local `.stignore` files before enabling the folder:
+
+   ```text
+   *.crdownload
+   *.part
+   *.partial
+   *.tmp
+   .org.chromium.Chromium.*
+   .com.google.Chrome.*
+   ```
+
+   The tested Linux configuration uses a 2 GB minimum free-space threshold
+   for incoming Syncthing writes. This is not a storage quota or a limit on
+   native browser downloads. Monitor actual disk capacity. Completed files
+   with excluded suffixes are intentionally not synchronized.
+5. Set the default download location in each existing browser profile to its
+   new child directory (Brave: `brave://settings/downloads`). Keep the original
+   directories and old Syncthing configuration unchanged. This setting affects
+   future default downloads, not explicit Save As destinations or other apps.
+   Verify the effective location in the native settings UI; do not rewrite a
+   running browser's Preferences file.
+
+### Startup and status
+
+On Windows, reuse the existing enabled Syncthing logon task. With the Linux
+user service running under its owning account:
+
+```bash
+systemctl --user is-enabled syncthing.service
+systemctl --user is-active syncthing.service
+systemctl --user status syncthing.service --no-pager
+loginctl show-user "$USER" -p Linger
+~/.local/bin/syncthing cli --home="$HOME/.local/state/syncthing" show connections
+```
+
+For unattended Linux startup, the owner or an independently authorized
+privileged executor enables lingering for that service user using
+`sudo loginctl enable-linger <service-user>`. Verify `Linger=yes`, then verify
+service activity and peer reconnection following the next authorized host
+boot. Do not add a competing daemon or reboot a shared node merely for this
+check. If lingering is not yet enabled, report the startup dependency.
+
+On Windows, run `syncthing cli show connections` with the installed executable
+and check the existing scheduled task. Use the actual installed path if it is
+not on PATH. The CLI uses the local configuration and does not require exposing
+API credentials or disabling TLS validation.
+
+### Reality Test and recovery
+
+Use distinct small synthetic text files, one from each side. Compare actual
+SHA-256 bytes on both sides (`Get-FileHash -Algorithm SHA256` on Windows,
+`sha256sum` on Linux), verify the peer is connected directly over TCP, and
+check folder status is idle with no needed files or pull errors. Then repeat
+using actual browser downloads in each direction and verify their settlement
+in the new directories. Test offline catch-up and name conflicts before
+claiming qualification of those behaviors. Restart the single service to
+verify reconnection without changing device identity. A restart is not a
+host-boot test.
+
+Observed on 2027-01-02: both synthetic files (126 bytes total) arrived with
+matching SHA-256, folder status idle, zero needed files and zero errors;
+Linux service restart reconnected successfully; Windows logon task was
+already enabled. Historical folder configuration compared unchanged. The
+[verified CPS checkpoint](https://github.com/JeanHuguesRobert/operium/issues/21#issuecomment-8317089683)
+records the exact evidence. At that checkpoint browser preferences and
+unattended Linux boot were not yet qualified; do not infer them from the
+successful file transfer.
+
+This shared folder is **not a backup**. Deletions and edits can propagate and
+concurrent writes can produce conflict copies. Resolve conflicts explicitly;
+never treat peer replication as a sufficient verified archive. To stop sharing,
+first restore the previous browser download locations, pause the new folder on
+both sides, and disable its dedicated Linux service if unused. Preserve the
+files and the historical folder; removal of data is a separate operation.
+
 ## Bootstrap and status
 
 From an Operium checkout:
