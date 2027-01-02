@@ -710,3 +710,20 @@ test('derived build identity binds file names and bytes, not timestamps or order
   assert.throws(()=>fingerprintBuildFiles(d,[a,a]),/outside_scope/);
  }finally{rmSync(d,{recursive:true,force:true});}
 });
+
+import {sourceOnlyWorkspaceMetadataChange} from './ops/mainline-convergence.js';
+test('source-only metadata requires an unchanged empty unreferenced workspace lock projection',()=>{
+ const dir='packages/fixture',a={name:'@fixture/labels',version:'0.1.0',description:'Before',type:'module',exports:'./index.js',scripts:{test:'node --test'},license:'MIT'};
+ const b={...a,version:'0.2.0',description:'After'};
+ const graph={lockfileVersion:'9.0',importers:{'.':{},[dir]:{}},packages:{},snapshots:{}};
+ const lock=JSON.stringify(graph),eligible=(x=b,l=lock,r=l)=>sourceOnlyWorkspaceMetadataChange(JSON.stringify(a),JSON.stringify(x),l,r,dir);
+ assert.equal(eligible(),true);
+ for(const x of [{...b,name:'@fixture/other'},{...b,exports:'./other.js'},{...b,dependencies:{x:'1'}},{...b,scripts:{...a.scripts,build:'node build.js'}},a])assert.equal(eligible(x),false);
+ for(const g of [{...graph,importers:{...graph.importers,[dir]:{dependencies:{x:{specifier:'1',version:'1.0.0'}}}}},{...graph,importers:{...graph.importers,'.':{dependencies:{alias:{specifier:'workspace:*',version:'link:packages/fixture'}}}}},{...graph,packages:{'@fixture/labels@0.1.0':{}}}])assert.equal(eligible(b,JSON.stringify(g)),false);
+ assert.equal(eligible(b,lock,JSON.stringify({...graph,settings:{autoInstallPeers:true}})),false);
+ assert.equal(eligible(b,'invalid'),false);
+ const files=[dir+'/package.json',dir+'/index.js'];
+ assert.equal(livingPreparationKind('inseme',files),'unsupported');
+ assert.equal(livingPreparationKind('inseme',files,{sourceOnlyMetadataPaths:[files[0]]}),'none');
+ assert.equal(livingPreparationKind('inseme',[...files,'pnpm-lock.yaml'],{sourceOnlyMetadataPaths:[files[0]]}),'unsupported');
+});

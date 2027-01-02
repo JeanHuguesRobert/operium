@@ -451,10 +451,44 @@ export function appBuildScriptAdditionsOnlyManifestChange(before,after){
   return added>0&&isDeepStrictEqual(a,b);
  }catch{return false;}
 }
+// A source-only workspace package with an empty lock importer and no inbound
+// package resolution can change release metadata without dependency preparation.
+// This does not exempt its source from startup tests or convergence.
+export function sourceOnlyWorkspaceMetadataChange(before,after,lockBefore,lockAfter,dir){
+ try{
+  if(!/^packages\/[a-zA-Z0-9_-]+$/.test(dir)||lockBefore!==lockAfter)return false;
+  const a=JSON.parse(before),b=JSON.parse(after);
+  const allowed=['name','version','description','type','exports','scripts','license'];
+  if(![a,b].every(v=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).every(k=>allowed.includes(k))&&
+    typeof v.name==='string'&&v.name&&/^\d+\.\d+\.\d+$/.test(v.version)&&v.type==='module'&&
+    /^\.\/[a-zA-Z0-9_-]+\.m?js$/.test(v.exports)&&(!v.scripts||isDeepStrictEqual(v.scripts,{test:'node --test'}))))return false;
+  const name=a.name;
+  if(a.name!==b.name||isDeepStrictEqual(a,b))return false;
+  for(const v of [a,b]){delete v.version;delete v.description;}
+  if(!isDeepStrictEqual(a,b))return false;
+  const proof=projectPnpmConsumerLock(lockBefore,[dir],{includeDev:true});
+  if(!isDeepStrictEqual(proof.resolved.importers[dir],{})||Object.keys(proof.resolved.packages).length||Object.keys(proof.resolved.snapshots).length)return false;
+  const graph=parseAllDocuments(lockBefore).at(-1).toJS();
+  const { [dir]:ownImporter,...otherImporters}=graph.importers;
+  // Refuse a named reference anywhere in the lock, or any workspace link
+  // to this package (including a link through an alias).
+  if(JSON.stringify({...graph,importers:otherImporters}).includes(name))return false;
+  for(const [importer,entry] of Object.entries(otherImporters)){
+   for(const field of ['dependencies','devDependencies','optionalDependencies']){
+    for(const dep of Object.values(entry[field]||{})){
+     const version=dep?.version;
+     if(typeof version!=='string')return false;
+     if(/^(?:link:|file:)/.test(version)&&path.posix.normalize(path.posix.join(importer,version.slice(5)))===dir)return false;
+    }
+   }
+  }
+  return true;
+ }catch{return false;}
+}
 const oleoleBuildManifest='apps/oleole/package.json';
 const oleoleBuildScript='apps/oleole/scripts/build-fracta-preview.js';
 const inoxExperimentalRoots=Object.freeze(['experiments/javascript-inox','tools/inox-image','package-lock.json']);
-export function livingPreparationKind(name,paths,{copCoreTestOnly=false,cogentiaRoutingTestOnly=false,cogentiaTestCommandsOnly=false,inoxHistoricalBuildOnly=false,inoxDevelopmentOnly=false,oleoleBuildOnly=false,operiumTestOnly=false}={}){
+export function livingPreparationKind(name,paths,{copCoreTestOnly=false,cogentiaRoutingTestOnly=false,cogentiaTestCommandsOnly=false,inoxHistoricalBuildOnly=false,inoxDevelopmentOnly=false,oleoleBuildOnly=false,operiumTestOnly=false,sourceOnlyMetadataPaths=[]}={}){
  // The public standalone console has its own npm graph and static
  // build. Neither MCP, Consent nor ONA loads these two manifests.
  // Its dependency preparation belongs to the console, not this worker.
@@ -469,7 +503,7 @@ export function livingPreparationKind(name,paths,{copCoreTestOnly=false,cogentia
  // Top-level COP Core specification documents are not compiler inputs.
  // Keep checking all source, configuration, lock and nested resource paths.
  const copCoreDocument=p=>name==='inseme'&&/^packages\/cop-core\/[^/]+\.md$/.test(p);
- const required=paths.filter(p=>!independentConsole.has(p)&&!independentAppBuild.has(p)&&!copCoreDocument(p)&&livingPreparationRequired([p])&&
+ const required=paths.filter(p=>!sourceOnlyMetadataPaths.includes(p)&&!independentConsole.has(p)&&!independentAppBuild.has(p)&&!copCoreDocument(p)&&livingPreparationRequired([p])&&
    !(name==='inseme'&&copCoreTestOnly&&p==='packages/cop-core/package.json')&&
    !(name==='cogentia'&&cogentiaRoutingTestOnly&&p==='package.json')&&
    !(name==='operium'&&operiumTestOnly&&p==='package.json'));
@@ -786,7 +820,20 @@ export function preparationForRevision(name,from,to,consumer){
  const operiumTestOnly=name==='operium'&&paths.includes('package.json')&&
    operiumNativeTestAdditionsOnlyManifestChange(run('git',['-C',repo,'show',from+':package.json']),
      run('git',['-C',repo,'show',to+':package.json']));
- return livingPreparationKind(name,paths,{copCoreTestOnly,cogentiaRoutingTestOnly,cogentiaTestCommandsOnly,inoxHistoricalBuildOnly,inoxDevelopmentOnly,oleoleBuildOnly,operiumTestOnly});
+ const sourceOnlyMetadataPaths=[];
+ if(name==='inseme'){
+  const candidates=paths.filter(p=>/^packages\/[a-zA-Z0-9_-]+\/package\.json$/.test(p)&&p!==manifest);
+  if(candidates.length&&!paths.some(p=>/(?:^|\/)(?:[^/]*lock\.(?:json|yaml|yml)|pnpm-workspace\.yaml|\.npmrc|\.pnpmfile\.cjs)$/.test(p))){
+   const blob=(rev,file)=>run('git',['-C',repo,'show',rev+':'+file]);
+   try{
+    const beforeLock=blob(from,'pnpm-lock.yaml'),afterLock=blob(to,'pnpm-lock.yaml');
+    for(const file of candidates){
+     if(sourceOnlyWorkspaceMetadataChange(blob(from,file),blob(to,file),beforeLock,afterLock,path.posix.dirname(file)))sourceOnlyMetadataPaths.push(file);
+    }
+   }catch{/* Unknown manifests/locks retain ordinary preparation classification. */}
+  }
+ }
+ return livingPreparationKind(name,paths,{copCoreTestOnly,cogentiaRoutingTestOnly,cogentiaTestCommandsOnly,inoxHistoricalBuildOnly,inoxDevelopmentOnly,oleoleBuildOnly,operiumTestOnly,sourceOnlyMetadataPaths});
 }
 async function livingAdapters(target=livingTargets.mcp){
  const {observeMcpSources}=await import(pathToFileURL(path.join(canonicalMcp,'scripts/lib/mcp-source-observation.js')).href);
