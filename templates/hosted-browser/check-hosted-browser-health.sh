@@ -32,31 +32,31 @@ pressure_state() {
   printf '%s\n' "$aggregate"
 }
 
+# KasmVNC counts unauthenticated HTTP requests as authentication failures.
+# The loopback source is shared by the public router: a 401 watchdog probe
+# can therefore blacklist legitimate clients. Qualify TLS without HTTP.
 probe_listener() {
-  local unit="$1" port="$2" code=000
-  if systemctl is-active --quiet "$unit"; then
-    code="$(curl --insecure --silent --show-error --output /dev/null --write-out '%{http_code}' \
-      --connect-timeout 3 --max-time 8 "https://127.0.0.1:$port/" 2>/dev/null || true)"
+  local unit="$1" port="$2"
+  if systemctl is-active --quiet "$unit" && \
+    timeout 8s openssl s_client -brief -connect "127.0.0.1:$port" </dev/null >/dev/null 2>&1; then
+    printf '%s\n' tls_ready
+  else
+    printf '%s\n' tls_unavailable
   fi
-  printf '%s\n' "$code"
-}
-
-listener_healthy() {
-  case "$1" in 200|401|403) return 0 ;; *) return 1 ;; esac
 }
 
 check_health() {
-  local user_id="$1" unit="$2" port="$3" code pressure
+  local user_id="$1" unit="$2" port="$3" listener pressure
   if ! systemctl is-active --quiet "$unit"; then
     logger -t hosted-browser-health -- "user=$user_id result=deferred_inactive"
     return 0
   fi
-  code="$(probe_listener "$unit" "$port")"
-  if listener_healthy "$code"; then return 0; fi
+  listener="$(probe_listener "$unit" "$port")"
+  if [[ "$listener" == tls_ready ]]; then return 0; fi
 
   pressure="$(pressure_state)"
   if [[ "$pressure" != normal ]]; then
-    logger -t hosted-browser-health -- "user=$user_id result=deferred_pressure pressure=$pressure http_code=$code"
+    logger -t hosted-browser-health -- "user=$user_id result=deferred_pressure pressure=$pressure listener=$listener"
     return 0
   fi
 
@@ -66,20 +66,20 @@ check_health() {
     logger -t hosted-browser-health -- "user=$user_id result=deferred_inactive"
     return 0
   fi
-  code="$(probe_listener "$unit" "$port")"
-  if listener_healthy "$code"; then
-    logger -t hosted-browser-health -- "user=$user_id result=transient_recovered http_code=$code"
+  listener="$(probe_listener "$unit" "$port")"
+  if [[ "$listener" == tls_ready ]]; then
+    logger -t hosted-browser-health -- "user=$user_id result=transient_recovered listener=$listener"
     return 0
   fi
   pressure="$(pressure_state)"
   if [[ "$pressure" != normal ]]; then
-    logger -t hosted-browser-health -- "user=$user_id result=deferred_pressure pressure=$pressure http_code=$code"
+    logger -t hosted-browser-health -- "user=$user_id result=deferred_pressure pressure=$pressure listener=$listener"
     return 0
   fi
 
   # Retain the existing instance-local recovery on confirmed failure in a
   # viable node. The next watchdog tick observes the resulting listener.
-  logger -t hosted-browser-health -- "user=$user_id result=restart unit=$unit port=$port http_code=$code evidence=two_failed_probes_normal_pressure"
+  logger -t hosted-browser-health -- "user=$user_id result=restart unit=$unit port=$port listener=$listener evidence=two_failed_probes_normal_pressure"
   # try-restart, unlike restart, does not start an inactive service.
   # An explicit owner stop must not be interpreted as listener failure.
   systemctl try-restart "$unit"

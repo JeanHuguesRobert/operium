@@ -339,3 +339,22 @@ before renderer inspection and listener probes; use try-restart rather
 than restart for confirmed local listener failure. This does not change
 boot enrollment or replace an explicit maintenance policy. Owner stopped
 the timer and browser pending correction.
+
+
+### FBF — authentication-neutral listener probe (2027-01-02)
+
+The actual KasmVNC log reported `IP 127.0.0.1 is blacklisted, dropping`
+at the same instant as a router-admitted HTTP request received upstream
+401. The preceding log contained repeated missing-Basic-Auth requests.
+The installed watchdog made an anonymous HTTP GET every approximately
+30 seconds and treated the resulting authentication rejection as health.
+It was generating the very kind of event the backend uses to blacklist
+a shared source address. Replace that request with a bounded TLS
+handshake, without HTTP or credentials. This establishes TLS listener
+availability, not authenticated desktop readiness. The public route
+remains independently testable. Keep the existing pressure, second
+probe and owner-stop recovery behavior; no new watchdog, authentication
+exception, service restart or credential is needed to deploy this
+script change. Test the actual probe against isolated TLS/non-TLS
+listeners and assert no application bytes on the TLS connection.
+See Operium #64 and #25.

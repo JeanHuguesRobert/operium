@@ -2,6 +2,50 @@
 # Deterministic fixtures; no real service or network calls.
 set -euo pipefail
 source "$(dirname "$0")/../templates/hosted-browser/check-hosted-browser-health.sh"
+# Real handshake fixture: the probe must never write an HTTP request.
+python3 - "$(dirname "$0")/../templates/hosted-browser/check-hosted-browser-health.sh" <<'PYTEST'
+import pathlib, socket, ssl, subprocess, sys, tempfile, threading
+script = str(pathlib.Path(sys.argv[1]).resolve())
+with tempfile.TemporaryDirectory() as d:
+    key, cert = pathlib.Path(d)/"key", pathlib.Path(d)/"cert"
+    subprocess.run(["openssl","req","-x509","-newkey","rsa:2048","-nodes","-days","1",
+                    "-subj","/CN=fixture","-keyout",str(key),"-out",str(cert)],
+                   check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(cert, key)
+    for tls, expected in [(True, "tls_ready"), (False, "tls_unavailable")]:
+        received = []
+        errors = []
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            listener.listen(1)
+            listener.settimeout(10)
+            def serve():
+                try:
+                    conn, _ = listener.accept()
+                    with conn:
+                        conn.settimeout(10)
+                        if tls:
+                            with context.wrap_socket(conn, server_side=True) as secure:
+                                received.append(secure.recv(1024))
+                        else:
+                            conn.recv(4096)
+                            conn.sendall(b"not TLS")
+                except Exception as exc:
+                    errors.append(exc)
+            worker = threading.Thread(target=serve)
+            worker.start()
+            result = subprocess.run(["bash","-c",
+                'source "$1"; systemctl(){ return 0; }; probe_listener fixture "$2"',
+                "fixture",script,str(listener.getsockname()[1])],
+                check=True,capture_output=True,text=True,timeout=12)
+            worker.join(12)
+            assert not worker.is_alive() and not errors, errors
+            assert result.stdout.strip() == expected, result
+            if tls:
+                assert received == [b""], received
+print("PASS TLS negotiation only; no HTTP/authentication request; non-TLS rejected")
+PYTEST
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 logger() { printf '%s\n' "$*" >>"$tmp/log"; }
@@ -37,16 +81,16 @@ scenario() {
   fi
   printf 'PASS %s\n' "$name"
 }
-scenario healthy 401 '' healthy
-scenario saturated 000 stalled deferred_pressure
-scenario unavailable 000 unknown deferred_pressure
-scenario transient '000\n401' normal transient_recovered
-scenario onset '000\n000' 'normal\nstalled' deferred_pressure
-scenario unknown_after_recheck '000\n000' 'normal\nunknown' deferred_pressure
-scenario confirmed_local_failure '000\n000' 'normal\nnormal' restart
+scenario healthy tls_ready '' healthy
+scenario saturated tls_unavailable stalled deferred_pressure
+scenario unavailable tls_unavailable unknown deferred_pressure
+scenario transient 'tls_unavailable\ntls_ready' normal transient_recovered
+scenario onset 'tls_unavailable\ntls_unavailable' 'normal\nstalled' deferred_pressure
+scenario unknown_after_recheck 'tls_unavailable\ntls_unavailable' 'normal\nunknown' deferred_pressure
+scenario confirmed_local_failure 'tls_unavailable\ntls_unavailable' 'normal\nnormal' restart
 
 scenario owner_stopped '' '' deferred_inactive inactive
-scenario owner_stopped_during_probe 000 normal deferred_inactive 'active\ninactive'
+scenario owner_stopped_during_probe tls_unavailable normal deferred_inactive 'active\ninactive'
 # The main entry must not even call the renderer helper for an inactive unit.
 printf 'inactive\n' >"$tmp/states"
 : >"$tmp/actions"; : >"$tmp/log"
