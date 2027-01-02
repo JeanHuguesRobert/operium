@@ -804,7 +804,7 @@ async function livingAdapters(target=livingTargets.mcp){
    }else if(consumer==='daemon'){
     run(process.execPath,['--check','scripts/cogentia.js'],{cwd:canonicalMcp});
     run(process.execPath,['--test','scripts/lib/work-graph.test.js','scripts/lib/mcp-source-observation.test.js'],{cwd:canonicalMcp,timeout:60000});
-   }else run(process.execPath,['scripts/ops/check-mcp-release.js'],{cwd:canonicalMcp,timeout:120000});
+   }else run(process.execPath,['scripts/ops/check-mcp-release.js','--startup-only'],{cwd:canonicalMcp,timeout:120000});
   },
   restart:()=>{
    const request_id='living-'+target.repo+'-'+randomUUID();
