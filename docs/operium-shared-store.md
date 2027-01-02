@@ -184,7 +184,10 @@ host-boot test.
 Observed on 2027-01-02: both synthetic files (126 bytes total) arrived with
 matching SHA-256, folder status idle, zero needed files and zero errors;
 Linux service restart reconnected successfully; Windows logon task was
-already enabled. Historical folder configuration compared unchanged. The
+already enabled. A subsequent offline catch-up test stopped the Linux service,
+created a distinct file on Windows, verified it was absent on Linux, then
+started the service and verified the received SHA-256 matched. Historical
+folder configuration compared unchanged. The
 [verified CPS checkpoint](https://github.com/JeanHuguesRobert/operium/issues/21#issuecomment-8317089683)
 records the exact evidence. At that checkpoint browser preferences and
 unattended Linux boot were not yet qualified; do not infer them from the
