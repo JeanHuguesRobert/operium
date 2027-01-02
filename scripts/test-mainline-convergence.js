@@ -683,3 +683,17 @@ test('daemon startup recovery is explicit, qualified and separately observed',()
  assert.deepEqual(f.calls,['baseline','preflight','restart']);
  assert.equal(reconcileLivingMcp(f.adapter,'daemon').state,'current');
 });
+
+import {runScheduledHeartbeat as runDaemonHeartbeat} from './ops/reconcile-cogentia-daemon.mjs';
+test('resident daemon job dispatches its own ordinary consumer, never the default MCP worker',async()=>{
+ const result={ok:true,exitCode:0,detail:{service:'cogentia.service',state:'current'}};
+ const execute=async(executable,args,options)=>{
+  assert.equal(executable,process.execPath);
+  assert.ok(args[0].endsWith('/mainline-convergence.js'));
+  assert.deepEqual(args.slice(1),['--daemon']);
+  assert.ok(options.timeout>0);
+  return {stdout:JSON.stringify(result)};
+ };
+ assert.deepEqual(await runDaemonHeartbeat({execute}),result);
+ assert.deepEqual(await runDaemonHeartbeat({execute:async()=>{throw Error('interrupted');}}),{ok:false,exitCode:1,error:'daemon_convergence_worker_interrupted'});
+});
