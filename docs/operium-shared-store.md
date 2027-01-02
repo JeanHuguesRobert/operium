@@ -101,6 +101,22 @@ above. On 2027-01-02 a direct two-node Windows / hosted Linux topology was
 qualified without the original Fracta rendezvous node. Reuse Syncthing and the
 existing Tailscale mesh; do not introduce another synchronization service.
 
+### Confederation through selective sharing
+
+Principal observation, 2027-01-02: independently scoped Syncthing folders are
+compatible with the existing [Confederation of Fractanets](https://github.com/JeanHuguesRobert/cogentia/blob/main/research/ia_pour_tous_ia_pour_chacun.md#6-des-jumeaux-personnels-et-collectifs-à-la-confédération)
+and its Principle of Locality. Each future sharing space can materialize a
+bilateral or multilateral agreement between autonomous parties: explicit
+participants, selected data, direction of replication and terms of withdrawal.
+Membership in one space implies neither membership in another nor extension
+of a mandate. Cogentia/COP governs the agreement; Operium integrates it;
+Syncthing implements device-level replication. Device identity is not party
+authority, and withdrawal stops future synchronization, not possession of
+copies already received. This is a convergence hypothesis grounded in the
+qualified two-node personal sharing case, not an implemented inter-Fractanet
+agreement protocol. Reuse existing primitives when a real cooperation need
+arises; no new service or global shared namespace is required by this note.
+
 ### Provisioning and scope
 
 1. Resolve the effective Windows Downloads known folder, not an assumed
