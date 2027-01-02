@@ -155,6 +155,7 @@ test('Living Code observes concurrent advance and rejects mismatched restart rec
 
 test('Consent and independent ONA use the same canonical convergence contract',()=>{
  for(const [key,root,health] of [
+  ['daemon','/var/lib/cogentia',{ok:true,service:'cogentia-local'}],
   ['consent','/srv/cogentia/repos/cogentia',{ok:true,service:'cogentia-jhn-consent'}],
   ['ona','/srv/cogentia/repos/operium',{ok:true,service:'operium-node-agent',node_id:'resource://fracta2'}]
  ]){
@@ -449,6 +450,7 @@ test('historical Inox build delta requires positive experimental preparation, no
 test('a healthy current target needs one observation, not a second remote round trip',()=>{
  for(const [key,root,health] of [
   ['mcp','/srv/cogentia/repos/cogentia',{ok:true,mcp:'cogentia-mcp'}],
+  ['daemon','/var/lib/cogentia',{ok:true,service:'cogentia-local'}],
   ['consent','/srv/cogentia/repos/cogentia',{ok:true,service:'cogentia-jhn-consent'}],
   ['ona','/srv/cogentia/repos/operium',{ok:true,service:'operium-node-agent',node_id:'resource://fracta2'}]
  ]){
@@ -665,4 +667,19 @@ test('existing Cogentia test command changes select installed graph qualificatio
  assert.equal(livingPreparationKind("cogentia",["package.json"],opt),"pnpm_prepared");
  assert.equal(livingPreparationKind("cogentia",["package.json","pnpm-lock.yaml"],opt),"pnpm_prepared");
  assert.equal(livingPreparationKind("cogentia",["package.json","scripts/build-new.js"],opt),"unsupported");
+});
+
+// An old daemon may be healthy without a startup source receipt. Only explicit
+// recovery qualifies that baseline; ordinary scheduled work never guesses it.
+test('daemon startup recovery is explicit, qualified and separately observed',()=>{
+ const f=livingFixture({already:true,unknown:true}),h=f.adapter.health,inspect=f.adapter.inspect;
+ f.adapter.inspect=()=>({...inspect(),WorkingDirectory:'/var/lib/cogentia'});
+ f.adapter.health=()=>({...h(),service:'cogentia-local'});
+ f.adapter.qualifyBaseline=revisions=>{f.calls.push('baseline');return {ok:true,kind:'current_baseline',revisions};};
+ assert.equal(reconcileLivingMcp(f.adapter,'daemon').state,'startup_observation_required');
+ assert.deepEqual(f.calls,[]);
+ const r=reconcileLivingMcp(f.adapter,'daemon',{recoverUnknownStartup:true});
+ assert.equal(r.state,'verified');assert.equal(r.active,b);assert.equal(r.previous_startup,'unknown');
+ assert.deepEqual(f.calls,['baseline','preflight','restart']);
+ assert.equal(reconcileLivingMcp(f.adapter,'daemon').state,'current');
 });

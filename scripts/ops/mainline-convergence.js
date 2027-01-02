@@ -210,6 +210,7 @@ function prepareMcpReleaseLocked(desired,{localApp=false}={}){
 const canonicalMcp=path.join(repos,'cogentia');
 const livingTargets=Object.freeze({
  mcp:{service:'mcp-cogentia.service',repo:'cogentia',root:canonicalMcp,port:8791,healthy:h=>h?.ok===true&&h?.mcp==='cogentia-mcp'},
+ daemon:{service:'cogentia.service',repo:'cogentia',root:canonicalMcp,unitRoot:'/var/lib/cogentia',port:8790,healthPath:'/api/status',healthy:h=>h?.ok===true&&h?.service==='cogentia-local'},
  consent:{service:'cogentia-jhn-consent.service',repo:'cogentia',root:canonicalMcp,port:8796,healthy:h=>h?.ok===true&&h?.service==='cogentia-jhn-consent'},
  ona:{service:'operium-node-agent.service',repo:'operium',root:path.join(repos,'operium'),port:8794,healthy:h=>h?.ok===true&&h?.service==='operium-node-agent'&&h?.node_id==='resource://fracta2'}
 });
@@ -602,8 +603,8 @@ function inspectLivingUnit(target=livingTargets.mcp){
  return Object.fromEntries(raw.split('\n').map(l=>[l.slice(0,l.indexOf('=')),l.slice(l.indexOf('=')+1)]));
 }
 function livingDesired(){return Object.fromEntries(Object.entries(livingBranches).map(([name,branch])=>[name,remoteHead(name,branch)]));}
-function livingHealth(target=livingTargets.mcp){try{return JSON.parse(run('curl',['-fsS','--max-time','5','http://127.0.0.1:'+target.port+'/health']));}catch{return null;}}
-const livingUnitValid=(u,target)=>u?.WorkingDirectory===target.root&&u.ActiveState==='active'&&/^[1-9][0-9]*$/.test(u.MainPID||'');
+function livingHealth(target=livingTargets.mcp){try{return JSON.parse(run('curl',['-fsS','--max-time','5','http://127.0.0.1:'+target.port+(target.healthPath||'/health')]));}catch{return null;}}
+const livingUnitValid=(u,target)=>u?.WorkingDirectory===(target.unitRoot||target.root)&&u.ActiveState==='active'&&/^[1-9][0-9]*$/.test(u.MainPID||'');
 export function reconcileLivingMcp(a,key='mcp',{recoverUnknownStartup=false,requalifyInstalledBaseline=false}={}){
  const target=livingTargets[key];if(!target)throw Error('unknown_living_service');
  let local=a.observe(),desired=a.desired(),h=a.health();
@@ -644,7 +645,7 @@ export function reconcileLivingMcp(a,key='mcp',{recoverUnknownStartup=false,requ
   // Deliberate one-shot recovery, not an unattended restart loop. The
   // previous process remains historically unknown. No source sync or
   // unqualified dependency changes are performed in this recovery mode.
-  if(!recoverUnknownStartup||!['mcp','consent'].includes(key)||typeof a.qualifyBaseline!=='function')
+  if(!recoverUnknownStartup||!['mcp','consent','daemon'].includes(key)||typeof a.qualifyBaseline!=='function')
    return finish('startup_observation_required',false);
   if(plan.sync.length||!target.healthy(h))return finish('startup_recovery_source_not_ready',false);
   try{
@@ -800,6 +801,9 @@ async function livingAdapters(target=livingTargets.mcp){
     run(process.execPath,['--test','scripts/test-corpus-traffic-view.js','scripts/test-living-book-audience.js','scripts/test-http-semantics-probe.js','scripts/test-public-web-contract.js'],{cwd:target.root,timeout:30000});
     run(process.execPath,['--test','scripts/ops/ona-chatgpt-cps-reconcile.test.js',
      'scripts/lib/public-index-cop-resident-reentry.test.mjs'],{cwd:canonicalMcp,timeout:60000});
+   }else if(consumer==='daemon'){
+    run(process.execPath,['--check','scripts/cogentia.js'],{cwd:canonicalMcp});
+    run(process.execPath,['--test','scripts/lib/work-graph.test.js','scripts/lib/mcp-source-observation.test.js'],{cwd:canonicalMcp,timeout:60000});
    }else run(process.execPath,['scripts/ops/check-mcp-release.js'],{cwd:canonicalMcp,timeout:120000});
   },
   restart:()=>{
@@ -832,6 +836,14 @@ function reconcileMcpLocked(){
   const actual=activeApp();
   return {ok:receipt.ok===true&&actual.active===desired,desired,active:actual.active,state:receipt.state,
     revisions:prepared.revisions,error:receipt.error||null,receipt:receipt.request_id||'ona-mcp-'+desired};
+}
+// Daemon has its own lifecycle observation and does not depend on MCP success.
+export async function reconcileDaemon({recoverUnknownStartup=false}={}){
+ const target=livingTargets.daemon;
+ if(inspectLivingUnit(target).WorkingDirectory!==target.unitRoot)
+  return {ok:false,state:'unexpected_daemon_unit'};
+ const adapter=await livingAdapters(target);
+ return withReleaseLifecycleLock(()=>reconcileLivingMcp(adapter,'daemon',{recoverUnknownStartup}));
 }
 // Explicit recovery for Consent when already-prepared shared dependencies
 // make historical deltas obsolete. Never invoked by the unattended scheduler.
@@ -991,6 +1003,10 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
    try{detail.frontend=JSON.parse(run('python3',['-B',fileURLToPath(new URL('./prepare-civic-frontend.py',import.meta.url)),'--converge'],{timeout:115000}));}
    catch(e){try{detail.frontend=JSON.parse(String(e.stdout||''));}catch{detail.frontend={ok:false,state:'frontend_worker_interrupted'};}}
    const ok=detail.ok&&detail.frontend.ok===true;console.log(JSON.stringify({ok,exitCode:ok?0:1,detail}));process.exitCode=ok?0:1;}
+  catch(e){const r=convergenceException(e);console.log(JSON.stringify(r));process.exitCode=r.exitCode;}
+ }else if(args.length===1&&['--daemon','--recover-living-daemon'].includes(args[0])){
+  try{const detail=await reconcileDaemon({recoverUnknownStartup:args[0]==='--recover-living-daemon'});
+   console.log(JSON.stringify({ok:detail.ok,exitCode:detail.ok?0:1,detail}));process.exitCode=detail.ok?0:1;}
   catch(e){const r=convergenceException(e);console.log(JSON.stringify(r));process.exitCode=r.exitCode;}
  }else if(args[0]==='--deploy-ona'&&(args.length===1||(args.length===2&&args[1]==='--qualify-current-baseline'))){
   try{const r=await reconcileOna({requalifyInstalledBaseline:args.length===2});console.log(JSON.stringify(r));process.exitCode=r.ok?0:1;}
