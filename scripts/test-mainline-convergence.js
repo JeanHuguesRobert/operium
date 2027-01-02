@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {convergenceDecision} from './ops/mainline-convergence.js';
+import {convergenceDecision,fingerprintBuildFiles} from './ops/mainline-convergence.js';
 import {resolveNodeJobs} from '../lib/node-agent/job-registry.js';
 const a='a'.repeat(40),b='b'.repeat(40);
 test('current, changed and invalid revisions',()=>{
@@ -696,4 +696,17 @@ test('resident daemon job dispatches its own ordinary consumer, never the defaul
  };
  assert.deepEqual(await runDaemonHeartbeat({execute}),result);
  assert.deepEqual(await runDaemonHeartbeat({execute:async()=>{throw Error('interrupted');}}),{ok:false,exitCode:1,error:'daemon_convergence_worker_interrupted'});
+});
+
+test('derived build identity binds file names and bytes, not timestamps or order',()=>{
+ const d=mkdtempSync(join(tmpdir(),'cop-build-evidence-'));
+ try{
+  const a=join(d,'a.js'),b=join(d,'b.js');
+  writeFileSync(a,'a');writeFileSync(b,'b');
+  const first=fingerprintBuildFiles(d,[a,b]);
+  assert.deepEqual(first,fingerprintBuildFiles(d,[b,a]));
+  writeFileSync(a,'a');assert.deepEqual(first,fingerprintBuildFiles(d,[a,b]));
+  writeFileSync(a,'c');assert.notEqual(first.sha256,fingerprintBuildFiles(d,[a,b]).sha256);
+  assert.throws(()=>fingerprintBuildFiles(d,[a,a]),/outside_scope/);
+ }finally{rmSync(d,{recursive:true,force:true});}
 });

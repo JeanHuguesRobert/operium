@@ -8,6 +8,7 @@ import path from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import {parseAllDocuments} from 'yaml';
 import {projectGitResourceSurface,compareGitResourceSurfaces,observeGitResourceWorktree} from '../../lib/ops/source-input-closure.js';
+import {projectPnpmConsumerLock} from '../../lib/ops/pnpm-consumer-closure.js';
 const base='/srv/cogentia/releases/mcp-cogentia';
 const repos='/srv/cogentia/repos';
 const sha=/^[a-f0-9]{40}$/;
@@ -569,6 +570,56 @@ function generatedFiles(root){
  });
  return walk(root).sort();
 }
+// Fingerprint the actual compiler input and emitted output vertices,
+// with relative paths. Reuse the existing resource observer for tracked
+// source roots and the existing pnpm graph projector for tool dependencies.
+export function fingerprintBuildFiles(root,files){
+ if(!Array.isArray(files)||!files.length||files.length>2000)throw Error('cop_build_file_budget');
+ const names=new Set();let bytes=0;
+ const entries=files.map(file=>{
+  const actual=realpathSync(file),relative=path.relative(root,actual);
+  if(!relative||path.isAbsolute(relative)||relative==='..'||relative.startsWith('../')||names.has(relative))
+   throw Error('cop_build_file_outside_scope');
+  names.add(relative);
+  const st=lstatSync(actual);
+  if(!st.isFile()||st.size>8*1024*1024||(bytes+=st.size)>64*1024*1024)
+   throw Error('cop_build_file_budget');
+  const content=readFileSync(actual);
+  const after=lstatSync(actual);
+  if(content.length!==st.size||st.ino!==after.ino||st.dev!==after.dev||
+     st.size!==after.size||st.mtimeMs!==after.mtimeMs||st.ctimeMs!==after.ctimeMs)
+   throw Error('cop_build_file_advanced');
+  return {file:relative,sha256:digest(content)};
+ }).sort((a,b)=>a.file<b.file?-1:a.file>b.file?1:0);
+ return {files:entries.length,sha256:digest(JSON.stringify(entries))};
+}
+export function observeCopCoreBuildInputs(expected){
+ const workspace=path.join(repos,'inseme'),root=path.join(workspace,'packages/cop-core');
+ const source=observeGitResourceWorktree(repos,'inseme',expected,
+  ['packages/cop-core/src','packages/cop-core/package.json','packages/cop-core/tsconfig.build.json']);
+ if(!source.matchesCommittedResources||!source.headMatchesRevision)
+  throw Error('cop_build_source_not_qualified');
+ const readLock=f=>{if(realpathSync(f)!==f||!lstatSync(f).isFile())throw Error('pnpm_unexpected_lock_path');return readFileSync(f,'utf8');};
+ const opts={rootDevDependencies:['typescript']};
+ const canonical=projectPnpmConsumerLock(readLock(path.join(workspace,'pnpm-lock.yaml')),['packages/cop-core'],opts);
+ const installed=projectPnpmConsumerLock(readLock(path.join(workspace,'node_modules/.pnpm/lock.yaml')),['packages/cop-core'],opts);
+ if(!isDeepStrictEqual(canonical.resolved,installed.resolved)||!isDeepStrictEqual(canonical.policy,installed.policy))
+  throw Error('cop_build_tool_graph_not_qualified');
+ // Stable serialization: ordering of YAML object keys is not a dependency.
+ const normalized=v=>Array.isArray(v)?v.map(normalized):v&&typeof v==='object'?
+  Object.fromEntries(Object.keys(v).sort().map(k=>[k,normalized(v[k])])):v;
+ const tsc=path.join(root,'node_modules/.bin/tsc');
+ const compiler=canonical.resolved.importers['packages/cop-core'].devDependencies.typescript.version;
+ if(run(tsc,['--version'],{cwd:root})!=='Version '+compiler)
+  throw Error('cop_build_compiler_not_qualified');
+ const config=JSON.parse(run(tsc,['-p','tsconfig.build.json','--showConfig'],{cwd:root,timeout:60000}));
+ const files=run(tsc,['-p','tsconfig.build.json','--listFilesOnly'],{cwd:root,timeout:60000}).split('\n').filter(Boolean);
+ const inputs=fingerprintBuildFiles(workspace,files);
+ return {source_surface_sha256:source.surface_sha256,source_files:source.files,compiler,
+  resolved_tool_graph_sha256:digest(JSON.stringify(normalized({resolved:canonical.resolved,policy:canonical.policy,manager:canonical.manager}))),
+  tool_graph_entries:Object.keys(canonical.resolved.snapshots).length,
+  compiler_config_sha256:digest(JSON.stringify(normalized(config))),compiler_inputs:inputs};
+}
 function prepareCopCore(expected,observe,desired){
  const root=path.join(repos,'inseme/packages/cop-core'),dist=path.join(root,'dist');
  const check=()=>{
@@ -577,13 +628,9 @@ function prepareCopCore(expected,observe,desired){
    throw Error('cop_build_source_advanced');
  };
  check();
- const lock=parseAllDocuments(readFileSync(path.join(repos,'inseme/pnpm-lock.yaml'),'utf8')).map(d=>{
-  if(d.errors.length)throw Error('cop_build_lock_invalid');return d.toJS();
- }).find(d=>d?.importers?.['packages/cop-core']);
- const compiler=lock?.importers?.['packages/cop-core']?.devDependencies?.typescript?.version;
+ const inputs=observeCopCoreBuildInputs(expected);
+ const compiler=inputs.compiler;
  const tsc=path.join(root,'node_modules/.bin/tsc');
- if(typeof compiler!=='string'||run(tsc,['--version'],{cwd:root})!=='Version '+compiler)
-  throw Error('cop_build_compiler_not_qualified');
  // Validate existing output tree before the compiler writes. No source
  // deletion, installation or hidden alternate execution root.
  generatedFiles(dist);
@@ -595,8 +642,13 @@ function prepareCopCore(expected,observe,desired){
  run(process.execPath,['--input-type=module','-e',
   'const m=await import("./dist/index.js");if(!Object.keys(m).length)throw Error("empty COP Core");'],{cwd:root});
  run(process.execPath,['--test','scripts/test-cop-event-artifacts.js'],{cwd:path.join(repos,'inseme'),timeout:60000});
+ const outputs=fingerprintBuildFiles(dist,actual);
+ if(!isDeepStrictEqual(inputs,observeCopCoreBuildInputs(expected))||
+    !isDeepStrictEqual(outputs,fingerprintBuildFiles(dist,generatedFiles(dist))))
+  throw Error('cop_build_resources_advanced');
  check();
- return {kind:'cop_core_build',source:expected,compiler,outputs:actual.length,ok:true};
+ return {kind:'cop_core_build',source:expected,compiler,outputs:actual.length,
+  inputs,output_sha256:outputs.sha256,ok:true};
 }
 function inspectLivingUnit(target=livingTargets.mcp){
  const raw=run('systemctl',['show',target.service,'-p','WorkingDirectory','-p','MainPID','-p','ActiveState']);

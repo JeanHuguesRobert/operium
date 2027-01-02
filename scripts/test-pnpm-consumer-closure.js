@@ -54,3 +54,26 @@ test('manager identity is not inferred from installed graph alone',()=>{
  const r=comparePnpmConsumerLocks(committed,graph,roots);
  assert.equal(r.sameResolvedClosure,true);assert.equal(r.managerEqual,false);
 });
+test('a build selects its actual development tool, not unrelated test tools or workspace dev dependencies',()=>{
+ const a=fixture();
+ a.importers['packages/a'].devDependencies.runner=dep('1.0.0');
+ a.importers['packages/b'].devDependencies={runner:dep('1.0.0')};
+ a.packages['runner@1.0.0']={resolution:{integrity:'runner'}};
+ a.snapshots['runner@1.0.0']={};
+ a.snapshots['dev@1.0.0'].optionalDependencies={z:'1.0.0'};
+ a.snapshots['z@1.0.0'].optional=true;
+ const opts={rootDevDependencies:['dev']},b=structuredClone(a);
+ b.packages['runner@1.0.0'].resolution.integrity='new';
+ const r=projectPnpmConsumerLock(stringify(a),roots,opts);
+ assert.deepEqual(Object.keys(r.resolved.importers['packages/a'].devDependencies),['dev']);
+ assert.equal(r.resolved.importers['packages/b'].devDependencies,undefined);
+ assert.ok(r.resolved.snapshots['z@1.0.0'].optional);
+ assert.equal(compare(a,b,opts).sameResolvedClosure,true);
+ assert.equal(compare(a,b,{includeDev:true}).sameResolvedClosure,false);
+ b.packages['z@1.0.0'].resolution.integrity='new';
+ assert.equal(compare(a,b,opts).sameResolvedClosure,false);
+ assert.throws(()=>compare(a,b,{rootDevDependencies:['missing']}),/missing_dev_root/);
+ assert.throws(()=>compare(a,b,{includeDev:true,...opts}),/invalid_dev_selection/);
+ b.snapshots['z@1.0.0'].optional='yes';
+ assert.throws(()=>compare(a,b,opts),/unsupported_snapshot/);
+});
