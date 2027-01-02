@@ -8,7 +8,7 @@ usage() {
   cat <<'EOF'
 Usage:
   provision-hosted-browser-user.sh --gmail EMAIL --display NUMBER \
-    --kasm-password-file PATH --rfb-password-file PATH [--start-url URL] [--with-rfb] [--dry-run]
+    --kasm-password-file PATH [--start-url URL] [--with-rfb --rfb-password-file PATH] [--dry-run]
 
 The Gmail local part supplies the stable workspace key. For example,
 jeanhuguesrobert@gmail.com becomes the Unix account hosted-jeanhuguesrobert.
@@ -39,9 +39,13 @@ while (($#)); do
   esac
 done
 
-if [[ -z "$gmail" || -z "$display" || -z "$kasm_password_file" || -z "$rfb_password_file" ]]; then
+if [[ -z "$gmail" || -z "$display" || -z "$kasm_password_file" ]]; then
   usage >&2
   exit 64
+fi
+
+if "$with_rfb" && [[ -z "$rfb_password_file" ]]; then
+  echo "--with-rfb requires --rfb-password-file" >&2; exit 64
 fi
 
 gmail="$(printf '%s' "$gmail" | tr '[:upper:]' '[:lower:]')"
@@ -64,7 +68,7 @@ unix_user="hosted-${workspace_key}"
 home_dir="/home/${unix_user}"
 env_dir='/etc/operium/hosted-browser'
 env_file="${env_dir}/${unix_user}.env"
-rfb_port=$((5900 + display))
+rfb_port=$((5910 + display))
 
 plan() { printf '[plan] %s\n' "$*"; }
 run() {
@@ -75,7 +79,7 @@ if ! "$dry_run" && [[ "$(id -u)" -ne 0 ]]; then
   echo "run as root (for example: sudo $0 ...)" >&2
   exit 77
 fi
-if ! "$dry_run" && { [[ ! -s "$kasm_password_file" ]] || [[ ! -s "$rfb_password_file" ]]; }; then
+if ! "$dry_run" && { [[ ! -s "$kasm_password_file" ]] || { "$with_rfb" && [[ ! -s "$rfb_password_file" ]]; }; }; then
   echo "password files must exist, be non-empty, and remain private" >&2
   exit 66
 fi
@@ -125,7 +129,9 @@ usermod -aG kasmvnc-cert "$unix_user"
 install -d -o root -g root -m 0755 "$env_dir"
 install -d -o "$unix_user" -g "$unix_user" -m 0700 "${home_dir}/.hosted-browser" "${home_dir}/.vnc"
 install -o "$unix_user" -g "$unix_user" -m 0600 "$kasm_password_file" "${home_dir}/.kasmpasswd"
-install -o "$unix_user" -g "$unix_user" -m 0600 "$rfb_password_file" "${home_dir}/.vnc/passwd"
+if "$with_rfb"; then
+  install -o "$unix_user" -g "$unix_user" -m 0600 "$rfb_password_file" "${home_dir}/.vnc/native-rfb.passwd"
+fi
 
 tmp_env="$(mktemp)"
 trap 'rm -f "$tmp_env"' EXIT

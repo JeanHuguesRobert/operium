@@ -394,3 +394,20 @@ retain their start URL, and mixed/automation workspaces are unchanged.
 The regression covers disconnected cold start, first connection, normal
 closure, persisted dormancy across supervisor restart and session wake.
 Deployment and real reconnect evidence remain separate from source tests.
+
+
+### FBF — distinct web and native credentials (2027-01-02, #64)
+
+KasmVNC's vendor vncserver wrapper manages its own legacy RFB
+compatibility file `.vnc/passwd`; its web client supplies the matching
+internal value automatically. The actual Xvnc command has a vendor
+`-rfbauth` argument pointing to that file. Changing it for x11vnc caused
+an authenticated HTTP/101 WebSocket session to fail at VncAuth(2).
+Keep the web Basic-auth checks and their shared user-facing credential;
+do not add a prompt for the internal compatibility exchange. Native
+x11vnc uses only `.vnc/native-rfb.passwd`, required only when provisioning
+native RFB. Reconcile the working deployed projection's port (5910+display),
+loopback default and X capture options in source. No fallback to the
+vendor compatibility file, and no new credential store. Restore the
+vendor-managed file only after moving the existing private native
+credential and verifying the native projection now uses its new path.
