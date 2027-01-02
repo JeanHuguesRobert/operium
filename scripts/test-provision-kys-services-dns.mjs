@@ -15,9 +15,9 @@ const mode = process.env.MOCK_CLOUDFLARE_MODE
 
 if (mode) {
   process.env.CLOUDFLARE_API_TOKEN = 'fixture-only-never-a-real-token'
-  const site = mode.startsWith('id-') ? 'id' : mode.startsWith('lepp-') ? 'lepp' : mode.startsWith('memoires-') ? 'memoires' : mode.startsWith('corpus-') ? 'corpus' : mode === 'services' ? 'services' : mode.startsWith('orta-') ? 'orta' : mode.startsWith('cogentia-') ? 'cogentia' : mode.startsWith('corti-') ? 'corti' : mode.startsWith('2038-') ? '2038' : mode.startsWith('pertitellu-') ? 'pertitellu' : 'museum'
-  const expectZone = site === 'corpus' ? 'fractavolta.com' : ['museum','2038','pertitellu','memoires','lepp'].includes(site) ? 'baronsmariani.org' : 'acorsica.org'
-  const expectName = `${site}.${expectZone}`
+  const site = mode.startsWith('browser-jhn-') ? 'browser-jhn' : mode.startsWith('id-') ? 'id' : mode.startsWith('lepp-') ? 'lepp' : mode.startsWith('memoires-') ? 'memoires' : mode.startsWith('corpus-') ? 'corpus' : mode === 'services' ? 'services' : mode.startsWith('orta-') ? 'orta' : mode.startsWith('cogentia-') ? 'cogentia' : mode.startsWith('corti-') ? 'corti' : mode.startsWith('2038-') ? '2038' : mode.startsWith('pertitellu-') ? 'pertitellu' : 'museum'
+  const expectZone = ['corpus','browser-jhn'].includes(site) ? 'fractavolta.com' : ['museum','2038','pertitellu','memoires','lepp'].includes(site) ? 'baronsmariani.org' : 'acorsica.org'
+  const expectName = site === 'browser-jhn' ? 'jeanhuguesrobert.browser.fractavolta.com' : `${site}.${expectZone}`
   const expectTarget = 'fracta.fractavolta.com'
   globalThis.fetch = async (url, opts = {}) => {
     const method = opts.method || 'GET'
@@ -33,13 +33,13 @@ if (mode) {
     }
     if (path === '/zones/fixed-fixture-zone/dns_records' && method === 'GET') {
       assert.equal(u.searchParams.get('name'), expectName)
-      const result = ['id-existing','existing','cogentia-existing','corti-existing','2038-existing','pertitellu-existing','lepp-existing','corpus-existing','memoires-existing'].includes(mode) ? [{type:'CNAME',name:expectName,content:expectTarget+'.',proxied:false}]
-        : ['id-conflict','conflict','cogentia-conflict','corti-conflict','2038-conflict','pertitellu-conflict','lepp-conflict','corpus-conflict','memoires-conflict'].includes(mode) ? [{type:'CNAME',name:expectName,content:'wrong.example',proxied:false}]
+      const result = ['id-existing','existing','cogentia-existing','corti-existing','2038-existing','pertitellu-existing','lepp-existing','corpus-existing','memoires-existing','browser-jhn-existing'].includes(mode) ? [{type:'CNAME',name:expectName,content:expectTarget+'.',proxied:false}]
+        : ['id-conflict','conflict','cogentia-conflict','corti-conflict','2038-conflict','pertitellu-conflict','lepp-conflict','corpus-conflict','memoires-conflict','browser-jhn-conflict'].includes(mode) ? [{type:'CNAME',name:expectName,content:'wrong.example',proxied:false}]
         : []
       return Response.json({ success: true, result })
     }
     if (path === '/zones/fixed-fixture-zone/dns_records' && method === 'POST') {
-      assert.ok(['id-apply','apply','orta-apply','cogentia-apply','corti-apply','2038-apply','pertitellu-apply','lepp-apply','corpus-apply','memoires-apply'].includes(mode), 'DNS mutation must occur only in apply mode')
+      assert.ok(['id-apply','apply','orta-apply','cogentia-apply','corti-apply','2038-apply','pertitellu-apply','lepp-apply','corpus-apply','memoires-apply','browser-jhn-apply'].includes(mode), 'DNS mutation must occur only in apply mode')
       const body = JSON.parse(opts.body)
       assert.deepEqual(body, {type:'CNAME',name:expectName,content:expectTarget,proxied:false,ttl:1})
       return Response.json({ success: true, result: { ...body, id: 'fixture-record-id' } })
@@ -98,6 +98,10 @@ if (mode) {
     ['memoires-apply', ['--site=memoires','--apply'], 0, /CREATED: memoires\.baronsmariani\.org/],
     ['memoires-existing', ['--site=memoires','--apply'], 0, /UNCHANGED: existing DNS-only CNAME/],
     ['memoires-conflict', ['--site=memoires','--apply'], 1, /CONFLICT: existing CNAME target is not the fixed historical Netlify target/],
+    ['browser-jhn-dryrun', ['--site=browser-jhn'], 0, /DRY-RUN: would create DNS-only CNAME jeanhuguesrobert\.browser\.fractavolta\.com/],
+    ['browser-jhn-apply', ['--site=browser-jhn','--apply'], 0, /CREATED: jeanhuguesrobert\.browser\.fractavolta\.com/],
+    ['browser-jhn-existing', ['--site=browser-jhn','--apply'], 0, /UNCHANGED: existing DNS-only CNAME/],
+    ['browser-jhn-conflict', ['--site=browser-jhn','--apply'], 1, /CONFLICT: existing CNAME target is not the fixed historical Netlify target/],
     ['corpus-dryrun', ['--site=corpus'], 0, /DRY-RUN: would create DNS-only CNAME corpus\.fractavolta\.com/],
     ['corpus-apply', ['--site=corpus','--apply'], 0, /CREATED: corpus\.fractavolta\.com/],
     ['corpus-existing', ['--site=corpus','--apply'], 0, /UNCHANGED: existing DNS-only CNAME/],
@@ -123,5 +127,5 @@ if (mode) {
     assert.equal(result.status, expected, result.stderr)
     assert.match(result.stdout + result.stderr, message)
   }
-  console.log('PASS: 40 Cloudflare DNS provisioner fixtures; no external API calls')
+  console.log('PASS: 44 Cloudflare DNS provisioner fixtures; no external API calls')
 }

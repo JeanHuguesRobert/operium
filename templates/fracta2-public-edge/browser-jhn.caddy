@@ -1,0 +1,12 @@
+# Hosted Browser instance — Operium #25. The backend owns authentication.
+http://jeanhuguesrobert.browser.fractavolta.com {
+    redir https://jeanhuguesrobert.browser.fractavolta.com{uri} 308
+}
+https://jeanhuguesrobert.browser.fractavolta.com {
+    reverse_proxy https://127.0.0.1:8444 {
+        transport http {
+            tls_server_name fracta2
+            tls_trust_pool file /etc/ssl/certs/ssl-cert-snakeoil.pem
+        }
+    }
+}

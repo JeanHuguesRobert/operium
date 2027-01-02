@@ -2,7 +2,7 @@
 /**
  * Idempotent Cloudflare DNS-only CNAME provisioning for a FIXED allowlist.
  * No secret is printed. Default is read-only; --apply is explicit.
- * --site=id, or --site=services (default; backward-compatible), --site=museum, --site=orta, --site=cogentia, --site=corti, --site=2038, --site=pertitellu, --site=lepp, --site=corpus, --site=memoires or --site=oleole.
+ * --site=id, or --site=services (default; backward-compatible), --site=museum, --site=orta, --site=cogentia, --site=corti, --site=2038, --site=pertitellu, --site=lepp, --site=corpus, --site=browser-jhn, --site=memoires or --site=oleole.
  * Run on the authorized operator workstation with CLOUDFLARE_API_TOKEN set,
  * or CLOUDFLARE_API_KEY (with CLOUDFLARE_EMAIL only for legacy global-key auth).
  * CLI availability and token access do not supply COP effect authorization.
@@ -13,6 +13,7 @@ const SITES = Object.freeze({
   id: Object.freeze({ zone: 'acorsica.org', name: 'id.acorsica.org', target: 'fracta.fractavolta.com' }),
   services: Object.freeze({ zone: 'acorsica.org', name: 'services.acorsica.org', target: 'fracta.fractavolta.com' }),
   corpus: Object.freeze({ zone: 'fractavolta.com', name: 'corpus.fractavolta.com', target: 'fracta.fractavolta.com' }),
+  'browser-jhn': Object.freeze({ zone: 'fractavolta.com', name: 'jeanhuguesrobert.browser.fractavolta.com', target: 'fracta.fractavolta.com' }),
   cogentia: Object.freeze({ zone: 'acorsica.org', name: 'cogentia.acorsica.org', target: 'fracta.fractavolta.com' }),
   corti: Object.freeze({ zone: 'acorsica.org', name: 'corti.acorsica.org', target: 'fracta.fractavolta.com' }),
   orta: Object.freeze({ zone: 'acorsica.org', name: 'orta.acorsica.org', target: 'fracta.fractavolta.com' }),
