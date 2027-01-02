@@ -137,12 +137,13 @@ existing Tailscale mesh; do not introduce another synchronization service.
    for incoming Syncthing writes. This is not a storage quota or a limit on
    native browser downloads. Monitor actual disk capacity. Completed files
    with excluded suffixes are intentionally not synchronized.
-5. Set the default download location in each existing browser profile to its
-   new child directory (Brave: `brave://settings/downloads`). Keep the original
-   directories and old Syncthing configuration unchanged. This setting affects
-   future default downloads, not explicit Save As destinations or other apps.
-   Verify the effective location in the native settings UI; do not rewrite a
-   running browser's Preferences file.
+5. **Principal decision, 2027-01-02: selective sharing.** Keep the existing
+   default download locations unchanged. The new child directory `Partagés`
+   is a deliberate sharing surface: move or copy only selected files into it
+   on either node, then let Syncthing replicate them automatically. A file
+   saved directly into that child directory is also shared. Ordinary downloads
+   remain local; no automatic ingestion of the parent directory and no
+   change to browser preferences or historical Syncthing configuration.
 
 ### Startup and status
 
@@ -174,10 +175,11 @@ API credentials or disabling TLS validation.
 Use distinct small synthetic text files, one from each side. Compare actual
 SHA-256 bytes on both sides (`Get-FileHash -Algorithm SHA256` on Windows,
 `sha256sum` on Linux), verify the peer is connected directly over TCP, and
-check folder status is idle with no needed files or pull errors. Then repeat
-using actual browser downloads in each direction and verify their settlement
-in the new directories. Test offline catch-up and name conflicts before
-claiming qualification of those behaviors. Restart the single service to
+check folder status is idle with no needed files or pull errors. Then download
+synthetic files through both actual browsers, verify they land in the original
+parent directories, and explicitly move the two witnesses into their local
+shared child directories. Verify both hashes on both nodes. Test offline
+catch-up and name conflicts before claiming qualification of those behaviors. Restart the single service to
 verify reconnection without changing device identity. A restart is not a
 host-boot test.
 
@@ -189,15 +191,21 @@ created a distinct file on Windows, verified it was absent on Linux, then
 started the service and verified the received SHA-256 matched. Historical
 folder configuration compared unchanged. The
 [verified CPS checkpoint](https://github.com/JeanHuguesRobert/operium/issues/21#issuecomment-8317089683)
-records the exact evidence. At that checkpoint browser preferences and
-unattended Linux boot were not yet qualified; do not infer them from the
-successful file transfer.
+records the initial evidence. Subsequent owner intervention was verified:
+`Linger=yes`, user unit enabled and active. Host boot remains to be observed
+on the next authorized restart. Both actual native browser downloads landed
+in their historical parent directories. The Principal explicitly chose to
+retain this behavior. The two synthetic browser downloads were then moved
+into the respective `Partagés` directories and both SHA-256 hashes matched
+on both nodes. Final folder status idle, 5/5 files, zero needed files, zero
+errors. The selective-sharing workflow is qualified; no browser preference
+change is required.
 
 This shared folder is **not a backup**. Deletions and edits can propagate and
 concurrent writes can produce conflict copies. Resolve conflicts explicitly;
 never treat peer replication as a sufficient verified archive. To stop sharing,
-first restore the previous browser download locations, pause the new folder on
-both sides, and disable its dedicated Linux service if unused. Preserve the
+pause the new folder on both sides and disable its dedicated Linux service if
+unused. Browser download locations need no restoration. Preserve the
 files and the historical folder; removal of data is a separate operation.
 
 ## Bootstrap and status
